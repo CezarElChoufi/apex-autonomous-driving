@@ -1,0 +1,5 @@
+# Packages this project uses directly. requirements.txt pins the exact versions.
+gymnasium
+highway-env
+numpy
+psutil
