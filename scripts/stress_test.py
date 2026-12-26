@@ -15,6 +15,7 @@ from dataclasses import replace
 
 from apex.runner import execute_case
 from apex.scenario import Scenario, load_scenario
+from apex.sensors import SENSORS
 
 
 def with_spacing(name: str, low: float, high: float) -> Scenario:
@@ -58,15 +59,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="APEX stress test")
     parser.add_argument("--first-seed", type=int, default=3000)
     parser.add_argument("--driver", default="traffic")
+    parser.add_argument("--sensors", choices=SENSORS, default="normal")
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     args = parser.parse_args()
 
-    print(f"=== APEX STRESS TEST: driver {args.driver}, seeds from {args.first_seed} ===")
+    print(f"=== APEX STRESS TEST: driver {args.driver}, {args.sensors} sensors, "
+          f"seeds from {args.first_seed} ===")
     print(f"{'situation':<34}{'passed':>9}{'crashes':>9}  checks that failed")
     with ProcessPoolExecutor(args.workers) as pool:
         for title, scenario, count in CASES:
             records = list(pool.map(execute_case, [
-                (scenario, args.first_seed + i, args.driver) for i in range(count)], chunksize=2))
+                (scenario, args.first_seed + i, args.driver, args.sensors) for i in range(count)], chunksize=2))
             passed = sum(record["passed"] for record in records)
             crashes = sum(record["outcome"] == "collision" for record in records)
             failed = Counter(name for r in records for name in r["failed_checks"].split())

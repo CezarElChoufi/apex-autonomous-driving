@@ -165,6 +165,8 @@ class HighwaySimulator:
             acceleration=float(self.car.action["acceleration"]),
             steering=self.actuators.steering,
             lateral_acceleration=float(self.car.speed) * yaw_rate,
+            yaw_rate=float(yaw_rate),
+            sideways_speed=float(self.car.speed) * math.sin(slip),
             progress=self.progress,
             across=-self.right,
             lane=self.lane,
@@ -191,9 +193,12 @@ class HighwaySimulator:
         vehicles = []
         if self.others:
             relative = self._to_car_axes(np.array([car.position for car in self.others]))
-            vehicles = [DetectedVehicle(car.id, float(x), float(y), float(car.speed))
-                        for car, (x, y) in zip(self.others, relative)
-                        if -VIEW_BEHIND <= x <= VIEW_AHEAD]
+            for car, (x, y) in zip(self.others, relative):
+                if -VIEW_BEHIND <= x <= VIEW_AHEAD:
+                    turned = self.car.heading - car.heading
+                    vehicles.append(DetectedVehicle(
+                        car.id, float(x), float(y), float(car.speed * math.cos(turned)),
+                        float(car.speed * math.sin(turned)), float(car.acceleration)))
         return Observation(speed=float(self.car.speed), target_speed=self.scenario.target_speed,
                            lanes=lanes, lane_index=self.lane, vehicles=tuple(vehicles))
 

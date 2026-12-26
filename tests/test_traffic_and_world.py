@@ -9,7 +9,7 @@ from apex.interfaces import STEP, DetectedVehicle, Lane, Observation
 from apex.road import RoadPath
 from apex.scenario import RoadSegment
 from apex.traffic import TrafficCar
-from apex.world import WorldModel
+from apex.world import view_lanes
 
 STRAIGHT = (RoadSegment(length=2000.0, lanes=2),)
 
@@ -87,44 +87,43 @@ def lanes(count=2, radius=None):
     return tuple(result)
 
 
-def see(world, *vehicles, lane_lines=None):
-    return world.update(Observation(20.0, 25.0, lane_lines or lanes(), 0, tuple(vehicles)))
+def car(id, x, y, speed, sideways=0.0, unsure=0.0):
+    return DetectedVehicle(id, x, y, speed, sideways, 0.0, unsure)
+
+
+def see(*vehicles, lane_lines=None):
+    return view_lanes(Observation(20.0, 25.0, lane_lines or lanes(), 0, tuple(vehicles)))
 
 
 def test_vehicles_are_sorted_into_lanes_with_bumper_gaps():
-    left, right = see(WorldModel(), DetectedVehicle(1, 40.0, 0.0, 15.0),
-                      DetectedVehicle(2, 60.0, 0.0, 15.0), DetectedVehicle(3, -30.0, -4.0, 25.0))
+    left, right = see(car(1, 40.0, 0.0, 15.0), car(2, 60.0, 0.0, 15.0), car(3, -30.0, -4.0, 25.0))
     assert (left.lead.id, left.lead.gap, left.follower) == (1, pytest.approx(35.0), None)
     assert (right.lead, right.follower.id, right.follower.gap) == (None, 3, pytest.approx(25.0))
     assert left.occupied_by_us and not right.occupied_by_us
 
 
 def test_car_alongside_has_a_negative_gap():
-    assert see(WorldModel(), DetectedVehicle(1, 2.0, -4.0, 20.0))[1].lead.gap < 0
+    assert see(car(1, 2.0, -4.0, 20.0))[1].lead.gap < 0
 
 
 def test_lane_assignment_works_in_a_bend():
     # 60 m along the right-hand lane of a left bend: far to the left in the car's view.
     angle = 60.0 / 100.0
-    vehicle = DetectedVehicle(1, 104.0 * math.sin(angle), 100.0 - 104.0 * math.cos(angle), 20.0)
+    vehicle = car(1, 104.0 * math.sin(angle), 100.0 - 104.0 * math.cos(angle),
+                  20.0 * math.cos(angle), 20.0 * math.sin(angle))
     assert vehicle.y > 10.0
-    left, right = see(WorldModel(), vehicle, lane_lines=lanes(radius=100.0))
+    left, right = see(vehicle, lane_lines=lanes(radius=100.0))
     assert left.lead is None
     assert right.lead.gap == pytest.approx(60.0 * 1.04 - 5.0, abs=0.5)
+    assert right.lead.speed == pytest.approx(20.0, abs=0.01)
 
 
 def test_car_drifting_towards_our_lane_is_noticed_before_it_crosses():
-    world = WorldModel()
-    see(world, DetectedVehicle(1, 30.0, -4.0, 20.0))
-    left, _ = see(world, DetectedVehicle(1, 30.0, -3.9, 20.0))  # 2 m/s sideways
-    assert left.lead is not None
-    still = WorldModel()
-    see(still, DetectedVehicle(1, 30.0, -3.9, 20.0))
-    assert see(still, DetectedVehicle(1, 30.0, -3.9, 20.0))[0].lead is None
+    assert see(car(1, 30.0, -3.9, 20.0, sideways=2.0))[0].lead is not None
+    assert see(car(1, 30.0, -3.9, 20.0, sideways=0.0))[0].lead is None
+    assert see(car(1, 30.0, -3.9, 20.0, sideways=-2.0))[0].lead is None
 
 
-def test_braking_of_other_cars_is_estimated():
-    world = WorldModel()
-    for i in range(40):
-        left, _ = see(world, DetectedVehicle(1, 40.0, 0.0, 20.0 - 4.0 * STEP * i))
-    assert left.lead.acceleration == pytest.approx(-4.0, abs=0.1)
+def test_drift_that_noise_could_explain_is_ignored():
+    assert see(car(1, 30.0, -3.9, 20.0, sideways=1.0, unsure=0.1))[0].lead is not None
+    assert see(car(1, 30.0, -3.9, 20.0, sideways=1.0, unsure=0.8))[0].lead is None

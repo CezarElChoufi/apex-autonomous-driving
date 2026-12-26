@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from apex.interfaces import STEP
+from apex.interfaces import STEP, DetectedVehicle
 
 SETTLING_TIME = 5.0  # s allowed to recover from the random start
 FINAL_WINDOW = 5.0  # s at the end of the run used to judge cruise speed
@@ -85,3 +85,58 @@ def _longest_streak(flags: np.ndarray) -> int:
         current = current + 1 if flag else 0
         longest = max(longest, current)
     return longest
+
+
+# How well the driver's picture must match reality, also chosen before the first run.
+SEEN_AT_LEAST = {
+    "cars_seen": 0.95,  # share of visible cars that the driver knew about ("recall")
+    "real_cars": 0.98,  # share of reported cars that really existed ("precision")
+}
+SEEN_AT_MOST = {"position_error_m": 0.6, "speed_error_mps": 0.5}
+
+
+class PerceptionScore:
+    """Compares what the driver was told with the truth, step by step."""
+
+    REGION = (-60.0, 100.0)  # m behind and ahead of our car
+    SAME_CAR = 3.0  # m; closer than this counts as a match
+    WARM_UP = round(1.0 / STEP)  # steps before scoring starts
+
+    def __init__(self):
+        self.steps = self.visible = self.found = self.reported = self.real = 0
+        self.position_errors: list[float] = []
+        self.speed_errors: list[float] = []
+
+    def add(self, truth: tuple[DetectedVehicle, ...], visible: list[DetectedVehicle],
+            seen: tuple[DetectedVehicle, ...]) -> None:
+        self.steps += 1
+        if self.steps <= self.WARM_UP:
+            return
+        low, high = self.REGION
+        in_sight = {car.id for car in visible if low <= car.x <= high}
+        self.visible += len(in_sight)
+        self.reported += sum(low <= car.x <= high for car in seen)
+        pairs = sorted((np.hypot(real.x - car.x, real.y - car.y), i, j)
+                       for i, real in enumerate(truth) for j, car in enumerate(seen))
+        used_truth, used_seen = set(), set()
+        for distance, i, j in pairs:
+            if distance > self.SAME_CAR:
+                break
+            if i in used_truth or j in used_seen:
+                continue
+            used_truth.add(i)
+            used_seen.add(j)
+            real, car = truth[i], seen[j]
+            if low <= car.x <= high:
+                self.real += 1
+            if real.id in in_sight:
+                self.found += 1
+                self.position_errors.append(distance)
+                self.speed_errors.append(np.hypot(real.vx - car.vx, real.vy - car.vy))
+
+    def metrics(self) -> dict[str, float]:
+        if not self.visible or not self.reported or not self.found:
+            return {}
+        return {"cars_seen": self.found / self.visible, "real_cars": self.real / self.reported,
+                "position_error_m": float(np.sqrt(np.mean(np.square(self.position_errors)))),
+                "speed_error_mps": float(np.sqrt(np.mean(np.square(self.speed_errors))))}

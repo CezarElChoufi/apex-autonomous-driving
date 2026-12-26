@@ -20,6 +20,9 @@ import numpy as np
 from apex.interfaces import STEP, Command, Decision, Observation
 
 
+BEND_SPAN = 4  # path points between those used to measure a bend
+
+
 def part_ahead(points: np.ndarray) -> np.ndarray:
     """The part of a path that starts at the car."""
     return points[int(np.argmin(np.hypot(points[:, 0], points[:, 1]))):]
@@ -71,7 +74,8 @@ class SpeedController:
 def bend_speed_limit(path: np.ndarray, comfortable_cornering: float,
                      comfortable_braking: float) -> float:
     """Highest speed now that still allows slowing comfortably for every bend in view."""
-    before, here, after = path[:-2], path[1:-1], path[2:]
+    # Compare points well apart, so that small errors in the path do not look like bends.
+    before, here, after = path[:-2 * BEND_SPAN], path[BEND_SPAN:-BEND_SPAN], path[2 * BEND_SPAN:]
     a = np.linalg.norm(here - before, axis=1)
     b = np.linalg.norm(after - here, axis=1)
     c = np.linalg.norm(after - before, axis=1)
@@ -80,7 +84,8 @@ def bend_speed_limit(path: np.ndarray, comfortable_cornering: float,
     curvature = 2.0 * doubled_area / (a * b * c)  # of the circle through three points
     # Cornering acceleration is speed^2 * curvature. Braking follows v^2 = v0^2 + 2ad.
     bend_speed_squared = comfortable_cornering / np.maximum(curvature, 1e-6)
-    distance = np.maximum(0.0, path[0, 0] + np.concatenate([[0.0], np.cumsum(a)[:-1]]))
+    steps = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    distance = np.maximum(0.0, path[0, 0] + np.concatenate([[0.0], np.cumsum(steps)]))[:len(a)]
     return float(np.sqrt(np.min(bend_speed_squared + 2.0 * comfortable_braking * distance)))
 
 

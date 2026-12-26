@@ -7,6 +7,11 @@ The driver receives an Observation and nothing else. The simulator's exact
 VehicleState goes only to the telemetry and the evaluator, so a driver cannot use
 information that a real car would not have.
 
+With realistic sensing, two more steps sit between the simulator and the driver:
+
+    exact Observation --> SensorSuite --> SensorFrame --> Perception --> Observation
+     (simulator only)    (adds errors)                    (estimates)   (for the driver)
+
 Units are metres, seconds and radians. Axes follow the automotive standard
 ISO 8855: x points forward, y points left, and positive angles turn left. Lanes are
 numbered from the left, starting at 0.
@@ -44,16 +49,15 @@ class DetectedVehicle:
     id: int  # stays the same for the same vehicle
     x: float  # position of its centre relative to our car
     y: float
-    speed: float
+    vx: float  # its speed over the ground, along our axes
+    vy: float
+    acceleration: float  # along its direction of travel; negative when braking
+    vy_uncertainty: float = 0.0  # standard deviation of vy, as judged by the tracker
 
 
 @dataclass(frozen=True)
 class Observation:
-    """What the driver can see.
-
-    For now the simulator fills this in exactly, without noise. Milestone 3 replaces
-    these ideal values with noisy sensor and camera estimates.
-    """
+    """What the driver can see: exact with ideal sensors, otherwise an estimate."""
 
     speed: float
     target_speed: float  # cruise speed requested for this road
@@ -77,6 +81,7 @@ class Decision:
     command: Command
     chosen_speed: float
     reason: str
+    seen_gap: float = math.nan  # to the car ahead, as far as the driver knows
 
 
 @dataclass(frozen=True)
@@ -91,6 +96,8 @@ class VehicleState:
     acceleration: float
     steering: float
     lateral_acceleration: float
+    yaw_rate: float  # how fast the car rotates
+    sideways_speed: float  # of the car's centre, along its own y axis
     progress: float  # distance travelled along the road
     across: float  # distance from the leftmost lane's centre, positive to the left
     lane: int
@@ -104,7 +111,7 @@ class VehicleState:
 
 @dataclass(frozen=True)
 class TrafficState:
-    """Ground truth for one other road user, recorded for replay."""
+    """One other road user, recorded for replay: either the truth or what was seen."""
 
     id: int
     x: float

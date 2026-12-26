@@ -10,7 +10,7 @@ from highway_env.road.graphics import RoadGraphics, WorldSurface
 from highway_env.vehicle.graphics import VehicleGraphics
 from highway_env.vehicle.kinematics import Vehicle
 
-from apex.interfaces import STEP, TrafficState
+from apex.interfaces import CAR_LENGTH, CAR_WIDTH, STEP, TrafficState
 from apex.road import RoadPath
 from apex.scenario import Scenario
 
@@ -19,6 +19,7 @@ PANEL_HEIGHT = 60
 PANEL_COLOR = (24, 27, 32)
 TEXT_COLOR = (236, 238, 240)
 TRAFFIC_COLOR = (100, 200, 255)  # ours is yellow, HighwayEnv's default
+SEEN_COLOR = (255, 140, 40)  # outlines: where our driver believes the cars are
 
 
 class WindowClosed(Exception):
@@ -41,7 +42,8 @@ class Window:
         self.car = Vehicle(self.road, path.position(0.0))
         self.others: dict[int, Vehicle] = {}
 
-    def show(self, row: dict, traffic: tuple[TrafficState, ...] = ()) -> None:
+    def show(self, row: dict, traffic: tuple[TrafficState, ...] = (),
+             seen: tuple[TrafficState, ...] = ()) -> None:
         """Draw one recorded step, then wait so that playback runs at normal speed."""
         if any(event.type == pygame.QUIT for event in pygame.event.get()):
             raise WindowClosed
@@ -56,6 +58,8 @@ class Window:
             self._place(self.others[state.id], state.x, state.y, state.heading)
             VehicleGraphics.display(self.others[state.id], self.view)
         VehicleGraphics.display(self.car, self.view)
+        for state in seen:
+            pygame.draw.polygon(self.view, SEEN_COLOR, self._outline(state), 2)
 
         self.screen.fill(PANEL_COLOR)
         self.screen.blit(self.view, (0, 0))
@@ -73,6 +77,13 @@ class Window:
                              (left, ROAD_SIZE[1] + 20))
         pygame.display.flip()
         self.clock.tick(round(1 / STEP))
+
+    def _outline(self, state: TrafficState) -> list[tuple[int, int]]:
+        cos, sin = math.cos(state.heading), math.sin(state.heading)
+        corners = [(along * CAR_LENGTH / 2, across * CAR_WIDTH / 2)
+                   for along, across in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+        return [self.view.pos2pix(state.x + cos * a - sin * b, -(state.y + sin * a + cos * b))
+                for a, b in corners]
 
     @staticmethod
     def _place(car: Vehicle, x: float, y: float, heading: float) -> None:

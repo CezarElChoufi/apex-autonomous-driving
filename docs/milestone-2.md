@@ -2,6 +2,12 @@
 
 **Exit criterion:** several interaction scenarios run successfully, or fail with clear,
 reproducible diagnostic information.
+**Result:** met, December 2026, on the Windows laptop: 200 of 200 runs, with recordings
+identical to those made on a Linux machine.
+
+This page describes commit `e03be43`, where the driver still saw everything exactly. Add
+`--sensors ideal` to repeat these tests with the current version. Results can differ
+slightly, because the driver now looks around for a moment before its first lane change.
 
 ## How the driver thinks
 
@@ -111,8 +117,8 @@ replaced by fresh seeds for the table above.
 
 ## Known limits
 
-- **Perfect sensing.** Positions and speeds of other cars are exact. Noise, delay and
-  missed detections come in Milestone 3 and will make this harder.
+- **Perfect sensing.** Positions and speeds of other cars are exact.
+  [Milestone 3](milestone-3.md) changes that.
 - **Simple traffic.** Other cars are predictable, never yield to let us in, and change
   lanes only when scripted.
 - **No evasive steering.** The safety layer only brakes.

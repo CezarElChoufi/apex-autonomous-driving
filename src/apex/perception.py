@@ -1,0 +1,310 @@
+"""Perception: turn late, noisy and incomplete sensor readings into a stable picture.
+
+Three parts work together:
+
+* Odometry adds up our own speed and rotation, so that readings taken a moment ago can
+  be placed correctly although we have moved since.
+* The tracker follows each car with a Kalman filter: predict where it should be now,
+  compare with what was measured, and settle in between according to how trustworthy
+  each is. This also yields speeds and accelerations, bridges missed detections, and
+  exposes false alarms, which do not move like cars.
+* The lane map averages successive views of the lanes and bridges lost markings.
+
+Nothing here uses the simulator's true state.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+
+import numpy as np
+
+from apex.interfaces import STEP, DetectedVehicle, Lane, Observation
+from apex.sensors import Detection, OwnMotion, SensorFrame, SensorQuality
+from apex.world import nearest_on
+
+
+class Odometry:
+    """Our position and heading relative to where we started, and a short history."""
+
+    SPEED_TRUST = 0.1  # share of each speedometer reading used to correct the estimate
+
+    def __init__(self, wheelbase: float):
+        self.wheelbase = wheelbase
+        self.speed: float | None = None
+        self.position = np.zeros(2)
+        self.heading = 0.0
+        self.sideways = 0.0
+        self.history: deque = deque(maxlen=20)
+
+    def update(self, motion: OwnMotion) -> None:
+        if self.speed is None:
+            self.speed = motion.speed
+        else:
+            predicted = self.speed + motion.acceleration * STEP
+            self.position = self.position + self.velocity * STEP
+            self.heading += motion.yaw_rate * STEP
+            self.speed = max(0.0, predicted + self.SPEED_TRUST * (motion.speed - predicted))
+        # While turning, the middle of the car also moves slightly sideways.
+        self.sideways = motion.yaw_rate * self.wheelbase / 2
+        self.history.append((self.position, self.heading, self.velocity))
+
+    @property
+    def velocity(self) -> np.ndarray:
+        return rotation(self.heading) @ (self.speed, self.sideways)
+
+    def at(self, steps_ago: int):
+        """(position, heading, velocity) a few steps ago."""
+        return self.history[-1 - min(steps_ago, len(self.history) - 1)]
+
+
+def rotation(angle: float) -> np.ndarray:
+    cos, sin = math.cos(angle), math.sin(angle)
+    return np.array([[cos, -sin], [sin, cos]])
+
+
+class Tracker:
+    """One Kalman filter per car. Each estimates position, velocity and acceleration.
+
+    All cars are handled together in arrays: `state` is (cars, 6) with x, y, their
+    velocities and their accelerations; `covariance` says how uncertain each is.
+    """
+
+    CONFIRM_AFTER = 3  # matching detections before a track is believed
+    GIVE_UP_AFTER = 14  # steps without a detection
+    GATE = 16.0  # squared "number of standard deviations" at which a match is refused
+    TOO_CLOSE = 3.0  # m; two cars cannot be this close, so it is not a new one
+    JERK_ALONG = 30.0  # how abruptly cars change acceleration along their direction
+    JERK_ACROSS = 3.0
+    ACCELERATION_FADES = 1.0  # s; braking and accelerating do not last for ever
+
+    def __init__(self, quality: SensorQuality):
+        self.quality = quality
+        self.state = np.zeros((0, 6))
+        self.covariance = np.zeros((0, 6, 6))
+        self.ids = np.zeros(0, int)
+        self.hits = np.zeros(0, int)
+        self.missed = np.zeros(0, int)
+        self.next_id = 1
+        t, fade = STEP, math.exp(-STEP / self.ACCELERATION_FADES)
+        self.motion = np.eye(6)
+        self.motion[0, 2] = self.motion[1, 3] = t
+        self.motion[0, 4] = self.motion[1, 5] = t**2 / 2
+        self.motion[2, 4] = self.motion[3, 5] = t
+        self.motion[4, 4] = self.motion[5, 5] = fade
+        self.spread = np.array([[t**5 / 20, t**4 / 8, t**3 / 6],
+                                [t**4 / 8, t**3 / 3, t**2 / 2],
+                                [t**3 / 6, t**2 / 2, t]])
+
+    def update(self, detections: tuple[Detection, ...], position: np.ndarray, heading: float,
+               velocity: np.ndarray) -> None:
+        """Advance one step and use detections made from the given pose."""
+        self._predict()
+        angles = np.array([d.angle for d in detections]) + heading
+        distance = np.array([d.distance for d in detections])
+        towards = np.column_stack([np.cos(angles), np.sin(angles)]).reshape(-1, 2)
+        # What is measured: where the car is, and how fast it moves along our line of sight.
+        measured = np.column_stack([
+            position + distance[:, None] * towards,
+            np.array([d.closing for d in detections]) + towards @ velocity]).reshape(-1, 3)
+        noise = self._noise(distance, towards, heading)
+        view = np.zeros((len(detections), 3, 6))
+        view[:, 0, 0] = view[:, 1, 1] = 1.0
+        view[:, 2, 2:4] = towards
+
+        tracks, found = self._match(measured, noise, view)
+        self._correct(tracks, measured[found], noise[found], view[found])
+        self.missed += 1
+        self.missed[tracks] = 0
+        self.hits[tracks] += 1
+        unused = np.setdiff1d(np.arange(len(detections)), found)
+        self._start(measured[unused], towards[unused], noise[unused], velocity)
+        keep = self.missed < np.where(self.confirmed, self.GIVE_UP_AFTER, self.CONFIRM_AFTER)
+        self._select(keep)
+
+    @property
+    def confirmed(self) -> np.ndarray:
+        return self.hits >= self.CONFIRM_AFTER
+
+    def predicted(self, seconds: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Ids, states and velocity covariances of the believed tracks, moved forward in time."""
+        state = self.state[self.confirmed].copy()
+        state[:, 0:2] += state[:, 2:4] * seconds + state[:, 4:6] * seconds**2 / 2
+        state[:, 2:4] += state[:, 4:6] * seconds
+        return self.ids[self.confirmed], state, self.covariance[self.confirmed][:, 2:4, 2:4]
+
+    def _predict(self) -> None:
+        self.state = self.state @ self.motion.T
+        along = _directions(self.state[:, 2:4])
+        across = np.column_stack([-along[:, 1], along[:, 0]])
+        jerk = (self.JERK_ALONG * along[:, :, None] * along[:, None, :]
+                + self.JERK_ACROSS * across[:, :, None] * across[:, None, :])
+        added = np.einsum("ij,nkl->nikjl", self.spread, jerk).reshape(-1, 6, 6)
+        self.covariance = self.motion @ self.covariance @ self.motion.T + added
+
+    def _noise(self, distance: np.ndarray, towards: np.ndarray, heading: float) -> np.ndarray:
+        """Uncertainty of each detection along and across the line of sight, and along the road."""
+        quality = self.quality
+        across = np.column_stack([-towards[:, 1], towards[:, 0]])
+        road = np.array([math.cos(heading), math.sin(heading)])
+        noise = np.zeros((len(distance), 3, 3))
+        noise[:, :2, :2] = (
+            quality.distance_error**2 * towards[:, :, None] * towards[:, None, :]
+            + ((distance * quality.angle_error) ** 2)[:, None, None]
+            * across[:, :, None] * across[:, None, :]
+            + quality.reflection_drift**2 * np.outer(road, road))
+        noise[:, 2, 2] = quality.closing_error**2 + quality.speed_error**2
+        return noise
+
+    def _match(self, measured, noise, view) -> tuple[np.ndarray, np.ndarray]:
+        """Pair tracks with detections, best fit first."""
+        if not len(self.state) or not len(measured):
+            return np.zeros(0, int), np.zeros(0, int)
+        surprise = measured[None] - np.einsum("mij,nj->nmi", view, self.state)
+        expected = np.einsum("mij,njk,mlk->nmil", view, self.covariance, view) + noise[None]
+        fit = np.einsum("nmi,nmi->nm", surprise,
+                        np.linalg.solve(expected, surprise[..., None])[..., 0])
+        fit = fit + 4.0 * ~self.confirmed[:, None]  # prefer tracks we already believe
+        pairs = []
+        while (best := np.unravel_index(np.argmin(fit), fit.shape)) and fit[best] < self.GATE:
+            pairs.append(best)
+            fit[best[0], :] = fit[:, best[1]] = np.inf
+        tracks, found = np.array(pairs, int).reshape(-1, 2).T
+        return tracks, found
+
+    def _correct(self, tracks, measured, noise, view) -> None:
+        covariance = self.covariance[tracks]
+        expected = view @ covariance @ view.transpose(0, 2, 1) + noise
+        gain = np.linalg.solve(expected, view @ covariance).transpose(0, 2, 1)
+        surprise = measured - np.einsum("nij,nj->ni", view, self.state[tracks])
+        self.state[tracks] += np.einsum("nij,nj->ni", gain, surprise)
+        covariance = covariance - gain @ view @ covariance
+        self.covariance[tracks] = (covariance + covariance.transpose(0, 2, 1)) / 2
+
+    def _start(self, measured, towards, noise, own_velocity) -> None:
+        """Begin tentative tracks. Only the speed along the line of sight is known."""
+        if len(self.state) and len(measured):
+            distance = np.linalg.norm(measured[:, None, :2] - self.state[None, :, :2], axis=2)
+            new = distance.min(axis=1) > self.TOO_CLOSE
+            measured, towards, noise = measured[new], towards[new], noise[new]
+        count = len(measured)
+        if not count:
+            return
+        # Until we know better, assume it moves like us apart from what was measured.
+        velocity = own_velocity + (measured[:, 2] - towards @ own_velocity)[:, None] * towards
+        across = np.column_stack([-towards[:, 1], towards[:, 0]])
+        covariance = np.zeros((count, 6, 6))
+        covariance[:, :2, :2] = noise[:, :2, :2]
+        covariance[:, 2:4, 2:4] = (noise[:, 2, 2][:, None, None]
+                                   * towards[:, :, None] * towards[:, None, :]
+                                   + 8.0**2 * across[:, :, None] * across[:, None, :])
+        covariance[:, 4, 4] = covariance[:, 5, 5] = 2.0**2
+        self.state = np.vstack([self.state, np.hstack(
+            [measured[:, :2], velocity, np.zeros((count, 2))])])
+        self.covariance = np.concatenate([self.covariance, covariance])
+        self.ids = np.append(self.ids, np.arange(self.next_id, self.next_id + count))
+        self.next_id += count
+        self.hits = np.append(self.hits, np.ones(count, int))
+        self.missed = np.append(self.missed, np.zeros(count, int))
+
+    def _select(self, keep: np.ndarray) -> None:
+        for name in ("state", "covariance", "ids", "hits", "missed"):
+            setattr(self, name, getattr(self, name)[keep])
+
+
+def _directions(velocity: np.ndarray) -> np.ndarray:
+    speed = np.linalg.norm(velocity, axis=1)
+    return np.where(speed[:, None] > 0.5, velocity / np.maximum(speed, 0.5)[:, None], (1.0, 0.0))
+
+
+class LaneMap:
+    """Lane centre lines in fixed coordinates, averaged over successive views."""
+
+    TRUST = 0.2  # share of each new view that is used
+
+    def __init__(self):
+        self.lines: list[np.ndarray] = []
+        self.remaining: list[float] = []
+
+    def update(self, lanes: tuple[Lane, ...], position: np.ndarray, heading: float) -> None:
+        turn = rotation(heading)
+        lines, remaining = [], []
+        for i, lane in enumerate(lanes):
+            seen = lane.points @ turn.T + position
+            if i < len(self.lines):
+                known, along = nearest_on(self.lines[i], seen, in_order=True)
+                correction = (1 - self.TRUST) * (known - seen)
+                # Points that have only just come into view have nothing to be averaged with.
+                # Shift them like their neighbours, or the join would look like a bend.
+                old = np.flatnonzero((along > 0.0) & (along < len(self.lines[i]) - 1))
+                if len(old):
+                    seen = seen + correction[np.clip(np.arange(len(seen)), old[0], old[-1])]
+                lane_end = self.remaining[i] + self.TRUST * (lane.remaining - self.remaining[i])
+            else:
+                lane_end = lane.remaining
+            lines.append(seen)
+            remaining.append(lane.remaining if math.isinf(lane.remaining) else lane_end)
+        self.lines, self.remaining = lines, remaining
+
+    def advance(self, distance: float) -> None:
+        self.remaining = [remaining - distance for remaining in self.remaining]
+
+
+class Perception:
+    """The full pipeline: sensor readings in, the driver's Observation out."""
+
+    def __init__(self, quality: SensorQuality, wheelbase: float):
+        self.odometry = Odometry(wheelbase)
+        self.tracker = Tracker(quality)
+        self.lane_map = LaneMap()
+        self.step = -1
+        self.last_frame = -1
+
+    def update(self, frame: SensorFrame, motion: OwnMotion, target_speed: float) -> Observation:
+        self.step += 1
+        self.odometry.update(motion)
+        self.lane_map.advance(self.odometry.speed * STEP)
+        age = self.step - frame.number
+        if frame.number > self.last_frame:
+            self.last_frame = frame.number
+            position, heading, velocity = self.odometry.at(age)
+            self.tracker.update(frame.detections, position, heading, velocity)
+            if frame.lanes is not None:
+                self.lane_map.update(frame.lanes, position, heading)
+
+        to_car = rotation(self.odometry.heading)  # as row vectors: world -> car
+        ids, state, uncertainty = self.tracker.predicted(age * STEP)
+        positions = (state[:, 0:2] - self.odometry.position) @ to_car
+        velocities = state[:, 2:4] @ to_car
+        braking = np.sum(state[:, 4:6] * _directions(state[:, 2:4]), axis=1)
+        across = to_car[:, 1]
+        unsure = np.sqrt(np.einsum("i,nij,j->n", across, uncertainty, across))
+        vehicles = tuple(
+            DetectedVehicle(int(id), float(x), float(y), float(vx), float(vy), float(a), float(u))
+            for id, (x, y), (vx, vy), a, u in zip(ids, positions, velocities, braking, unsure))
+        lanes = tuple(Lane((line - self.odometry.position) @ to_car, remaining)
+                      for line, remaining in zip(self.lane_map.lines, self.lane_map.remaining))
+        return Observation(self.odometry.speed, target_speed, lanes, lane_beside(lanes), vehicles)
+
+
+class RawPerception:
+    """No tracking at all: believe the newest reading. For comparison only."""
+
+    def __init__(self, quality: SensorQuality, wheelbase: float):
+        self.lanes: tuple[Lane, ...] = ()
+
+    def update(self, frame: SensorFrame, motion: OwnMotion, target_speed: float) -> Observation:
+        self.lanes = frame.lanes or self.lanes
+        vehicles = []
+        for i, seen in enumerate(frame.detections):
+            forward = math.cos(seen.angle)
+            speed = motion.speed + (seen.closing / forward if abs(forward) > 0.5 else 0.0)
+            vehicles.append(DetectedVehicle(i, seen.distance * forward,
+                                            seen.distance * math.sin(seen.angle), speed, 0.0, 0.0))
+        return Observation(motion.speed, target_speed, self.lanes, lane_beside(self.lanes),
+                           tuple(vehicles))
+
+
+def lane_beside(lanes: tuple[Lane, ...]) -> int:
+    return int(np.argmin([np.min(np.hypot(*lane.points.T)) for lane in lanes]))

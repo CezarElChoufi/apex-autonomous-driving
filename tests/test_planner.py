@@ -18,13 +18,20 @@ def observe(*vehicles, lane=1, speed=20.0, target=25.0, right_lane_ends=math.inf
     distance = np.arange(-100.0, 151.0, 2.0)
     lines = tuple(Lane(np.column_stack([distance, np.full_like(distance, 4.0 * (lane - i))]), end)
                   for i, end in enumerate((math.inf, right_lane_ends)))
-    detected = tuple(DetectedVehicle(i, x, 4.0 * (lane - vehicle_lane), v)
+    detected = tuple(DetectedVehicle(i, x, 4.0 * (lane - vehicle_lane), v, 0.0, 0.0)
                      for i, (vehicle_lane, x, v) in enumerate(vehicles))
     return Observation(speed, target, lines, lane, detected)
 
 
 def decide(*vehicles, driver=None, **options):
-    return (driver or TrafficDriver(WHEELBASE)).decide(observe(*vehicles, **options))
+    return (driver or awake_driver()).decide(observe(*vehicles, **options))
+
+
+def awake_driver():
+    """A driver that has already had time to look around."""
+    driver = TrafficDriver(WHEELBASE)
+    driver.since_change = 10.0
+    return driver
 
 
 def car(gap, speed, acceleration=0.0):
@@ -98,6 +105,14 @@ def test_overtakes_a_slow_car_when_the_left_lane_is_free():
     assert decision.command.steering > 0
 
 
+def test_looks_around_before_the_first_lane_change():
+    driver = TrafficDriver(WHEELBASE)
+    assert decide((1, 60.0, 12.0), driver=driver).reason != "moving left"
+    for _ in range(round(driver.PAUSE / STEP)):
+        decision = decide((1, 60.0, 12.0), driver=driver)
+    assert decision.reason == "moving left"
+
+
 def test_does_not_overtake_for_a_tiny_gain():
     assert decide((1, 40.0, 24.0)).reason != "moving left"
 
@@ -119,7 +134,7 @@ def test_returns_to_the_right_lane_only_when_it_is_clear():
 
 
 def test_gives_up_a_lane_change_when_somebody_appears_alongside():
-    driver = TrafficDriver(WHEELBASE)
+    driver = awake_driver()
     for _ in range(round(1.0 / STEP)):
         assert decide((1, 60.0, 12.0), driver=driver).reason == "moving left"
     assert decide((1, 60.0, 12.0), (0, 0.0, 20.0), driver=driver).reason == "moving right"
@@ -135,15 +150,15 @@ def test_stops_before_the_lane_ends_if_there_is_no_gap():
 
 def test_never_starts_a_change_it_cannot_finish_before_the_lane_ends():
     assert decide(speed=20.0, right_lane_ends=200.0).reason == "moving left"
-    driver = TrafficDriver(WHEELBASE)
+    driver = awake_driver()
     decision = decide(driver=driver, speed=20.0, right_lane_ends=50.0)
     assert decision.reason == "looking for a gap" and decision.command.acceleration <= -2.0
-    driver = TrafficDriver(WHEELBASE)
+    driver = awake_driver()
     decide(driver=driver, speed=20.0, right_lane_ends=75.0)
     assert driver.change.distance <= 65.0
 
 
 def test_does_not_brake_for_the_car_it_is_about_to_clear():
-    driver = TrafficDriver(WHEELBASE)
+    driver = awake_driver()
     assert decide((1, 60.0, 12.0), driver=driver).command.acceleration > 0
     assert decide((1, 60.0, 12.0), driver=make_follower(WHEELBASE)).command.acceleration < 0

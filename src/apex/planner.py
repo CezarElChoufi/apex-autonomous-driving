@@ -19,7 +19,7 @@ import numpy as np
 
 from apex.driver import BaselineDriver, part_ahead
 from apex.interfaces import CAR_LENGTH, STEP, Command, Decision, Observation
-from apex.world import LaneView, Neighbour, WorldModel
+from apex.world import LaneView, Neighbour, view_lanes
 
 
 @dataclass
@@ -136,18 +136,17 @@ class TrafficDriver:
 
     def __init__(self, wheelbase: float, may_change_lanes: bool = True):
         self.basics = BaselineDriver(wheelbase)
-        self.world = WorldModel()
         self.distance_keeper = DistanceKeeper()
         self.gap_finder = GapFinder()
         self.safety = SafetyLayer()
         self.may_change_lanes = may_change_lanes
         self.lane: int | None = None  # the lane we are in or moving to
         self.change: LaneChange | None = None
-        self.since_change = math.inf
+        self.since_change = 0.0  # also makes us look around before the first change
 
     def decide(self, observation: Observation) -> Decision:
         speed = observation.speed
-        lanes = self.world.update(observation)
+        lanes = view_lanes(observation)
         if self.lane is None:
             self.lane = observation.lane_index
         self._advance_change(speed)
@@ -185,7 +184,9 @@ class TrafficDriver:
         if emergency is not None and emergency < acceleration:
             acceleration, reason = emergency, "emergency brake"
         steering = self.basics.steering.steer(path, speed)
-        return Decision(Command(acceleration, steering), chosen, reason)
+        lead = lanes[self.lane].lead
+        return Decision(Command(acceleration, steering), chosen, reason,
+                        lead.gap if lead else math.nan)
 
     # Behaviour
 
@@ -205,7 +206,8 @@ class TrafficDriver:
         if must_leave:
             left, room = self.lane - 1, self._room_for_change(lanes)
             enough = room >= max(self.MIN_CHANGE_DISTANCE, self.SHORTEST_CHANGE_TIME * speed)
-            if left >= 0 and enough and self._is_safe(speed, lanes[left], hurry=True):
+            looked = self.since_change >= self.PAUSE / 2
+            if left >= 0 and looked and enough and self._is_safe(speed, lanes[left], hurry=True):
                 self._start_change(left, speed, at_most=room)
             return
         if self.since_change < self.PAUSE:

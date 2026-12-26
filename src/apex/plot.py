@@ -26,7 +26,9 @@ def save_plot(run: Run, path: Path) -> Path:
     figure = Figure(figsize=(10, 2.15 * len(panels)), layout="constrained", facecolor="white")
     axes = figure.subplots(len(panels), 1, sharex=True)
     result = "passed" if run.passed else f"failed ({run.outcome})"
-    figure.suptitle(f"{run.scenario.name} | driver: {run.driver} | seed {run.seed} | {result}",
+    sensors = run.sensors if run.tracking else f"{run.sensors}, no tracking"
+    figure.suptitle(f"{run.scenario.name} | driver: {run.driver} | sensors: {sensors} | "
+                    f"seed {run.seed} | {result}",
                     x=0.01, ha="left", color=INK, fontsize=13)
     for panel, axis in zip(panels, axes):
         axis.grid(axis="y", color=GRID, linewidth=0.8)
@@ -50,10 +52,17 @@ def _speed(axis, data) -> str:
 
 
 def _gap(axis, data) -> str:
-    axis.plot(data["time"], data["lead_gap"], color=ACTUAL, **LINE)
+    if np.isfinite(data["seen_gap"]).any():
+        axis.plot(data["time"], data["seen_gap"], color=WANTED, label="as our driver sees it",
+                  **LINE)
+        axis.plot(data["time"], data["lead_gap"], color=ACTUAL, label="true", **LINE)
+        axis.legend(loc="lower right", bbox_to_anchor=(1.0, 0.97), ncols=2, frameon=False,
+                    labelcolor=MUTED, fontsize=9)
+    else:
+        axis.plot(data["time"], data["lead_gap"], color=ACTUAL, **LINE)
     axis.axhline(AT_LEAST["min_gap_m"], **DASHED)
-    axis.set_ylim(0, 1.1 * np.nanmax(data["lead_gap"]))
-    return "Gap to the car ahead (m; a break means nobody is ahead; dashed = minimum allowed)"
+    axis.set_ylim(0, 1.1 * np.nanmax([data["lead_gap"], data["seen_gap"]]))
+    return "Gap to the car ahead (m; dashed = minimum allowed)"
 
 
 def _centre(axis, data) -> str:
