@@ -1,0 +1,22 @@
+description = "Climb a 6% hill and descend the other side while holding speed"
+target_speed = 22.0
+time_limit = 90.0
+
+[start]
+speed = [20.0, 22.0]
+offset = 0.3
+heading = 1.0
+
+[[road]]
+length = 200.0
+
+[[road]]
+length = 350.0
+grade = 0.06          # rise over run: 0.06 is a 6% climb
+
+[[road]]
+length = 300.0
+grade = -0.04
+
+[[road]]
+length = 200.0

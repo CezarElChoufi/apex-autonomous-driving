@@ -1,5 +1,3 @@
-# Packages this project uses directly. requirements.txt pins the exact versions.
-gymnasium
-highway-env
-numpy
-psutil
+# This project (editable) plus its development tools. The package list itself is in
+# pyproject.toml; requirements.txt pins the exact versions.
+-e .[dev]

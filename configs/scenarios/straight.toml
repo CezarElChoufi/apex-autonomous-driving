@@ -1,0 +1,11 @@
+description = "Straight road: recover from an off-centre start and speed up to cruise"
+target_speed = 25.0   # m/s (90 km/h)
+time_limit = 60.0     # s
+
+[start]               # each seed draws a random value inside these limits
+speed = [12.0, 18.0]  # m/s
+offset = 0.6          # m either side of the lane centre
+heading = 2.0         # degrees either way
+
+[[road]]
+length = 700.0        # m
