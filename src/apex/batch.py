@@ -51,19 +51,23 @@ class Diary:
                                           "record": record}, default=lambda v: v.item()))
 
 
-def run_with_diary(function, cases: dict[str, tuple], workers: int, diary: Diary) -> list[dict]:
-    """Like `run_cases`, for evaluations that take an hour. The cases have names."""
+def run_with_diary(function, cases: dict[str, tuple], diary: Diary) -> list[dict]:
+    """Like `run_cases`, for evaluations that take an hour. The cases have names.
+
+    One case at a time and without a process pool, which would not stop at Ctrl+C: it would
+    go on with the next case.
+    """
     left = {name: case for name, case in cases.items() if name not in diary.finished}
     if len(left) < len(cases):
         print(f"{len(cases) - len(left)} of {len(cases)} were finished earlier. Continuing.")
     started = time.perf_counter()
-    with ProcessPoolExecutor(workers) as pool:
-        for done, (name, record) in enumerate(zip(left, pool.map(function, left.values())), 1):
-            diary.add(name, record)
-            minutes = (time.perf_counter() - started) / done * (len(left) - done) / 60
-            print(f"  {len(cases) - len(left) + done:>3} of {len(cases)}  {name:<14}"
-                  f"{'pass' if record['passed'] else 'FAIL'}   about {minutes:.0f} min left",
-                  flush=True)
+    for done, (name, case) in enumerate(left.items(), 1):
+        record = function(case)
+        diary.add(name, record)
+        minutes = (time.perf_counter() - started) / done * (len(left) - done) / 60
+        print(f"  {len(cases) - len(left) + done:>3} of {len(cases)}  {name:<14}"
+              f"{'pass' if record['passed'] else 'FAIL'}   about {minutes:.0f} min left",
+              flush=True)
     return [diary.finished[name] for name in cases]
 
 

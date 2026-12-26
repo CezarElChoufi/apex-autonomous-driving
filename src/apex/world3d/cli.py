@@ -39,7 +39,7 @@ def add_commands(commands, results: Path, first_seed: int) -> None:
     command.add_argument("scenario", nargs="*", help="which scenarios (default: all)")
     command.add_argument("--seeds", type=int, default=20, help="random roads per scenario")
     command.add_argument("--first-seed", type=int, default=first_seed)
-    command.add_argument("--workers", type=int, help="drives at the same time")
+    command.add_argument("--workers", type=int, help="drives at the same time; with the camera always one")
     _add_options(command)
     command.set_defaults(action=lambda args: _evaluate(args, results))
 
@@ -99,8 +99,12 @@ def _evaluate(args, results: Path) -> int:
         # Every drive needs the graphics card and much memory, so one at a time.
         print(f"Seeing with our network models/{best_model().name}. You can stop with Ctrl+C and "
               "start the same command again later: it continues.", flush=True)
-        records = run_with_diary(launch.execute_case, cases, args.workers or 1, Diary(
-            results / f"world3d_{args.driver}_{sensing}.jsonl", launch.what_decides()))
+        diary = Diary(results / f"world3d_{args.driver}_{sensing}.jsonl", launch.what_decides())
+        try:
+            records = run_with_diary(launch.execute_case, cases, diary)
+        except KeyboardInterrupt:
+            print("Stopped. The finished drives are saved. Start the same command to continue.")
+            return 1
     print("Each number is the worst result over all seeds. '-' means it does not apply.")
     print(f"{'scenario':<12}{'passed':>8}{'crashes':>9}{'off road':>10}"
           + "".join(f"{title:>11}" for title, _, _ in TABLE))

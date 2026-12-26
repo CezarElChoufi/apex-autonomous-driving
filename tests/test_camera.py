@@ -152,7 +152,7 @@ def test_a_long_evaluation_continues_after_a_break(tmp_path):
 
     def evaluate() -> list[dict]:
         diary = Diary(tmp_path / "diary.jsonl", [software])
-        return run_with_diary(_fake_drive, cases, 1, diary)
+        return run_with_diary(_fake_drive, cases, diary)
 
     with pytest.raises(RuntimeError):
         evaluate()
