@@ -167,10 +167,14 @@ def timeline(run: Run) -> list[tuple[float, str]]:
     return events + [(run.rows[-1]["time"], run.outcome)]
 
 
+def folder_name(run: Run) -> str:
+    sensors = run.sensors if run.tracking else f"{run.sensors}-raw"
+    return f"{run.scenario.name}_{run.driver}_{sensors}_seed{run.seed}"
+
+
 def save(run: Run, folder: Path | None = None) -> Path:
     """Write the recording. Running the same case again replaces it."""
-    sensors = run.sensors if run.tracking else f"{run.sensors}-raw"
-    folder = folder or RESULTS / f"{run.scenario.name}_{run.driver}_{sensors}_seed{run.seed}"
+    folder = folder or RESULTS / folder_name(run)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "telemetry.csv").write_bytes(telemetry_csv(run.rows).encode())
     (folder / "traffic.csv").write_bytes(traffic_csv(run.traffic).encode())

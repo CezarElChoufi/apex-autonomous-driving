@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import os
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+from apex.batch import print_failures, run_cases, write_csv
 from apex.parking import lot as lots
 from apex.parking.display import ParkingWindow, save_plot
 from apex.parking.evaluation import AT_LEAST, AT_MOST
@@ -19,7 +18,7 @@ TABLE = (("sideways", "sideways_error_m", max), ("lengthways", "lengthways_error
          ("changes", "direction_changes", max), ("planning", "planning_seconds", max))
 
 
-def add_commands(commands, results: Path, first_held_out_seed: int) -> None:
+def add_commands(commands, results: Path, first_seed: int) -> None:
     command = commands.add_parser("park", help="park the car in one scenario")
     command.add_argument("scenario", nargs="?", default="reverse_bay",
                          help=f"one of: {', '.join(lots.names())}")
@@ -31,7 +30,7 @@ def add_commands(commands, results: Path, first_held_out_seed: int) -> None:
     command = commands.add_parser("evaluate-parking", help="test parking on many random starts")
     command.add_argument("scenario", nargs="*", help="which scenarios (default: all)")
     command.add_argument("--seeds", type=int, default=20, help="random starts per scenario")
-    command.add_argument("--first-seed", type=int, default=first_held_out_seed)
+    command.add_argument("--first-seed", type=int, default=first_seed)
     command.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     _add_options(command)
     command.set_defaults(action=lambda args: _evaluate(args, results))
@@ -53,8 +52,7 @@ def _park(args, results: Path) -> int:
     finally:
         if window:
             window.close()
-    folder = results / f"park_{scenario.name}_{args.driver}_{args.sensors}_seed{args.seed}"
-    save(result, folder)
+    folder = save(result, results)
     save_plot(result, folder / "plot.png")
     print(f"[{'PASS' if result.checks['parked'] else 'FAIL'}] outcome: {result.outcome} after "
           f"{result.metrics['duration_s']:.1f} s, planning took {result.planning_seconds:.1f} s")
@@ -78,27 +76,13 @@ def _evaluate(args, results: Path) -> int:
     print(f"{'':<40}{'m':>12}{'m':>12}{'deg':>12}{'m':>12}{'':>12}{'s':>12}")
     cases = [(lots.load(name), seed, args.driver, args.sensors)
              for name in names for seed in seeds]
-    records = []
-    with ProcessPoolExecutor(args.workers) as pool:
-        for record in pool.map(attempt_case, cases):
-            records.append(record)
-            if len(records) % len(seeds) == 0:
-                _print_row(records[-len(seeds):])
-    results.mkdir(exist_ok=True)
-    output = results / f"parking_{args.driver}_{args.sensors}.csv"
-    with output.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, list(records[0]))
-        writer.writeheader()
-        writer.writerows(records)
-    failures = [record for record in records if not record["passed"]]
-    for record in failures[:5]:
-        print(f"Failed: {record['outcome']}; {record['failed_checks'].replace(' ', ', ')}\n"
-              f"  watch it: python -m apex park {record['scenario']} --seed {record['seed']} "
-              f"--driver {record['driver']} --sensors {record['sensors']} --window")
-    if len(failures) > 5:
-        print(f"...and {len(failures) - 5} more, listed in the results file")
-    print(f"=== RESULT: {len(records) - len(failures)} of {len(records)} attempts passed ===")
-    return 0 if not failures else 1
+    records = run_cases(attempt_case, cases, args.workers, len(seeds), _print_row)
+    write_csv(records, results / f"parking_{args.driver}_{args.sensors}.csv")
+    failed = print_failures(records, lambda r: (
+        f"park {r['scenario']} --seed {r['seed']} --driver {r['driver']} "
+        f"--sensors {r['sensors']}"))
+    print(f"=== RESULT: {len(records) - failed} of {len(records)} attempts passed ===")
+    return 0 if not failed else 1
 
 
 def _print_row(records: list[dict]) -> None:

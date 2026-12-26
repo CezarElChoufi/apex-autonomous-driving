@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from apex.parking.car import CENTRE_AHEAD, Pose, wrap
+from apex.car import CENTRE_AHEAD, Pose, wrap
 
 AT_MOST = {
     "sideways_error_m": 0.15,

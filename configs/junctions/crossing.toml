@@ -1,0 +1,21 @@
+description = "Cross a main road with traffic from both sides"
+layout = "crossing"
+to = "north"           # we always come from the south
+speed_limit = 13.9     # m/s (50 km/h)
+time_limit = 120.0
+
+[start]
+distance = [55.0, 75.0] # m before the middle of the junction
+speed = [8.0, 12.0]
+
+[[stream]]             # cars that have priority over us
+from = "west"
+to = ["east", "south"]
+headway = 8.0          # s between cars on average, arriving at random
+speed = [10.0, 14.0]
+
+[[stream]]
+from = "east"
+to = ["west", "north"]
+headway = 8.0          # s between cars on average, arriving at random
+speed = [10.0, 14.0]

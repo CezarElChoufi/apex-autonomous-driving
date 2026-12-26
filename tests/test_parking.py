@@ -9,15 +9,16 @@ import pytest
 
 from apex import __main__ as cli
 from apex.interfaces import STEP, Command
+from apex.kinematics import KinematicCar
 from apex.parking import lot as lots
-from apex.parking.car import (CENTRE_AHEAD, LENGTH, WHEELBASE, WIDTH, Pose, Rectangle, gap,
+from apex.car import (CENTRE_AHEAD, LENGTH, WHEELBASE, WIDTH, Pose, Rectangle, gap,
                               outline, wrap)
 from apex.parking.curves import all_curves, drive
 from apex.parking.display import ParkingWindow
 from apex.parking.driving import ParkingDriver, PathFollower, ProximityGuard
 from apex.parking.evaluation import evaluate
 from apex.parking.planner import HybridAStar, Path, plan_directly
-from apex.parking.simulation import ParkingCar, attempt_case
+from apex.parking.simulation import attempt_case
 from apex.simulator import Actuators
 from apex.window import WindowClosed
 
@@ -114,7 +115,7 @@ def arc(direction, length=8.0, curvature=0.1):
 @pytest.mark.parametrize("direction", [1, -1])
 def test_follower_returns_to_the_path_and_stops_at_its_end(direction):
     path = arc(direction)
-    car = ParkingCar(Pose(0.0, 0.25, 0.05))  # beside the path and pointing the wrong way
+    car = KinematicCar(Pose(0.0, 0.25, 0.05))  # beside the path and pointing the wrong way
     follower = PathFollower(path, 0.0, STEERING_STEP)
     for _ in range(1000):
         if follower.finished:
@@ -144,7 +145,7 @@ def test_guard_slows_down_and_then_stops():
 @pytest.mark.parametrize("direction", [1, -1])
 @pytest.mark.parametrize("speed", [0.3, 1.0, 1.5])
 def test_guard_stops_in_time_even_if_the_plan_drives_on(direction, speed):
-    guard, car, wall = ProximityGuard(), ParkingCar(Pose(0.0, 0.0, 0.0)), 3.0
+    guard, car, wall = ProximityGuard(), KinematicCar(Pose(0.0, 0.0, 0.0)), 3.0
     car.speed = direction * speed
     for _ in range(400):
         nearest = wall - abs(car.pose.x)
@@ -227,7 +228,7 @@ def test_command_line(tmp_path, monkeypatch, capsys):
     code, text = command("evaluate-parking", "reverse_bay", "--seeds", "2", "--driver", "direct",
                          "--workers", "1")
     assert code == 1 and "0 of 2 attempts passed" in text.out
-    assert "python -m apex park reverse_bay --seed 100 --driver direct" in text.out
+    assert "python -m apex park reverse_bay --seed 200 --driver direct" in text.out
     code, text = command("park", "moon")
     assert code == 2 and "Unknown parking scenario" in text.err
 
@@ -244,7 +245,7 @@ def test_window_draws_the_car_and_can_be_closed(monkeypatch):
            "believed_y": lot.start.y, "believed_heading": lot.start.heading, "reason": "test"}
     driver = ParkingDriver(lot.goal, lot.obstacles, STEERING_STEP)
     window.show(row, driver)
-    middle = window._pixel(*lot.start.ahead(CENTRE_AHEAD - 0.5))
+    middle = window.pixel(*lot.start.ahead(CENTRE_AHEAD - 0.5))
     assert window.screen.get_at((int(middle[0]), int(middle[1])))[:3] == (240, 196, 40)
     pygame.event.post(pygame.event.Event(pygame.QUIT))
     with pytest.raises(WindowClosed):

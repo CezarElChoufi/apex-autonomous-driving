@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from apex.interfaces import STEP, Command
-from apex.parking.car import CENTRE_AHEAD, WHEELBASE, Pose, Rectangle, wrap
+from apex.car import CENTRE_AHEAD, WHEELBASE, Pose, Rectangle, wrap
 from apex.parking.planner import HybridAStar, Path, plan_directly
 from apex.simulator import Actuators
 

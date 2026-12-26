@@ -32,15 +32,18 @@ class PurePursuitSteering:
     LOOKAHEAD_TIME = 0.8  # s of travel; longer is smoother but cuts corners
     MIN_LOOKAHEAD = 6.0  # m
 
-    def __init__(self, wheelbase: float):
+    def __init__(self, wheelbase: float, min_lookahead: float = MIN_LOOKAHEAD,
+                 lookahead_time: float = LOOKAHEAD_TIME):
         self.wheelbase = wheelbase
+        self.min_lookahead = min_lookahead
+        self.lookahead_time = lookahead_time
 
     def steer(self, path: np.ndarray, speed: float) -> float:
         """`path` holds the points to drive through, starting beside the car."""
         # The geometry is exact when measured from the rear axle, half a wheelbase back.
         points = path + [self.wheelbase / 2, 0.0]
         distances = np.hypot(points[:, 0], points[:, 1])
-        lookahead = max(self.MIN_LOOKAHEAD, self.LOOKAHEAD_TIME * speed)
+        lookahead = max(self.min_lookahead, self.lookahead_time * speed)
         lookahead = float(np.clip(lookahead, distances[0], distances[-1]))
         ahead = max(1, int(np.argmax(distances >= lookahead)))
         fraction = (lookahead - distances[ahead - 1]) / (distances[ahead] - distances[ahead - 1])

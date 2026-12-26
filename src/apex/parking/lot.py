@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from apex.parking.car import CENTRE_AHEAD, LENGTH, WIDTH, Pose, Rectangle
+from apex.car import CENTRE_AHEAD, LENGTH, WIDTH, Pose, Rectangle
 from apex.scenario import Range, as_range
 
 FOLDER = Path(__file__).resolve().parents[3] / "configs" / "parking"

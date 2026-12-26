@@ -1,4 +1,4 @@
-"""The car as a parking system sees it: exact size, tight turns, forwards and backwards.
+"""A car with its exact size, as used for parking and at junctions.
 
 Positions refer to the middle of the rear axle, because at low speed that point always
 moves exactly where the car points. The sizes are those of a typical mid-size car.

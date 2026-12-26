@@ -1,0 +1,15 @@
+description = "Turn left off a main road, across the oncoming traffic"
+layout = "crossing"
+to = "west"
+speed_limit = 13.9
+time_limit = 120.0
+
+[start]
+distance = [55.0, 75.0]
+speed = [9.0, 13.0]
+
+[[stream]]
+from = "north"
+to = ["south", "west"]
+headway = 6.0          # s between cars on average, arriving at random
+speed = [10.0, 14.0]

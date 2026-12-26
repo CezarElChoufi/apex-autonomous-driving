@@ -2,7 +2,7 @@
 
 **Exit criterion for Milestone 4:** parking and additional scenario results are
 reproducible and documented. This page covers parking. Intersections and roundabouts
-follow in part B.
+follow in [part B](milestone-4b.md).
 
 Parking is a different problem from motorway driving: slow, forwards *and* backwards, at
 full lock, and centimetres from other cars. It has its own planner, controller and
@@ -62,9 +62,9 @@ direction, and one stopped for safety. Parallel parking is clearly the hardest.
 
 Planning typically takes 2 to 3 s, at worst 7 s with normal sensors and 51 s with poor
 ones. The car stands still while it plans, but the longest times are not acceptable for a
-real product.
+real product. On the project's laptop (a 2020 Intel i7), 95 of 100 attempts passed as well.
 
-Reproduce with `python -m apex evaluate-parking --first-seed 200`, adding
+Reproduce with `python -m apex evaluate-parking`, adding
 `--sensors ideal`, `--sensors poor`, or `--driver direct --sensors ideal`.
 
 ## What testing found

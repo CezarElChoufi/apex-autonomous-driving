@@ -6,21 +6,18 @@ import csv
 import json
 import math
 import time
-from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path as FilePath
 
-import numpy as np
-
-from apex.interfaces import STEP, Command
+from apex.interfaces import STEP
+from apex.kinematics import KinematicCar
+from apex.localisation import Localisation, PoseSensors
 from apex.parking import lot as lots
-from apex.parking.car import WHEELBASE, Pose, Rectangle, gap, outline, wrap
+from apex.car import Rectangle, gap, outline
 from apex.parking.driving import ParkingDriver
 from apex.parking.evaluation import evaluate
 from apex.parking.lot import Lot, ParkingScenario
 from apex.parking.planner import Path
-from apex.perception import Odometry
-from apex.sensors import OwnMotion
 from apex.simulator import Actuators
 
 DRIVERS = {
@@ -30,92 +27,26 @@ DRIVERS = {
 
 
 @dataclass(frozen=True)
-class ParkingSensors:
-    """Error sizes (standard deviations). Assumptions, like those in `apex.sensors`."""
-
-    delay: int  # steps
-    position_error: float  # m, new in every reading
-    position_drift: float  # m, changing slowly
-    heading_error: float  # rad
-    heading_drift: float
+class ParkingSensors(PoseSensors):
     obstacle_error: float  # m; where the parked cars seem to be, fixed during a run
-    speed_error: float  # m/s
-    yaw_rate_error: float  # rad/s
     proximity_error: float  # m, of the short-range sensors
 
 
 SENSORS = {
     "ideal": None,
-    "normal": ParkingSensors(2, 0.03, 0.03, math.radians(0.3), math.radians(0.2), 0.04,
-                             0.03, 0.005, 0.01),
-    "poor": ParkingSensors(4, 0.08, 0.07, math.radians(0.8), math.radians(0.5), 0.09,
-                           0.06, 0.01, 0.02),
+    "normal": ParkingSensors(
+        delay=2, position_error=0.03, position_drift=0.03, heading_error=math.radians(0.3),
+        heading_drift=math.radians(0.2), speed_error=0.03, yaw_rate_error=0.005,
+        obstacle_error=0.04, proximity_error=0.01),
+    "poor": ParkingSensors(
+        delay=4, position_error=0.08, position_drift=0.07, heading_error=math.radians(0.8),
+        heading_drift=math.radians(0.5), speed_error=0.06, yaw_rate_error=0.01,
+        obstacle_error=0.09, proximity_error=0.02),
 }
 
 
-class ParkingCar:
-    """Kinematic bicycle measured at the rear axle, with delayed actuators."""
-
-    def __init__(self, pose: Pose):
-        self.pose = pose
-        self.speed = 0.0
-        self.yaw_rate = 0.0
-        self.acceleration = 0.0
-        self.actuators = Actuators()
-
-    def step(self, command: Command) -> None:
-        self.actuators.update(command, reversing=self.speed < 0)
-        before = self.speed
-        self.speed += self.actuators.acceleration * STEP
-        if before * self.speed < 0:  # brakes stop the car, they do not push it back
-            self.speed = self.actuators.acceleration = 0.0
-        self.acceleration = (self.speed - before) / STEP
-        self.yaw_rate = before * math.tan(self.actuators.steering) / WHEELBASE
-        middle = self.pose.heading + self.yaw_rate * STEP / 2
-        self.pose = Pose(self.pose.x + before * STEP * math.cos(middle),
-                         self.pose.y + before * STEP * math.sin(middle),
-                         self.pose.heading + self.yaw_rate * STEP)
-
-
-class Localisation:
-    """Where are we? Combines late, noisy position readings with our own motion."""
-
-    TRUST = 0.08  # share of each reading's disagreement that is corrected
-    DRIFT_TIME = 5.0  # s
-
-    def __init__(self, sensors: ParkingSensors, start: Pose, seed: int):
-        self.sensors = sensors
-        self.random = np.random.default_rng([seed, 2])
-        self.odometry = Odometry(wheelbase=0.0, reverses=True)
-        self.drift = self.random.normal(0.0, self._drift_sizes())
-        self.waiting: deque = deque(maxlen=sensors.delay + 1)
-        first = self._reading(start)
-        self.odometry.position, self.odometry.heading = first[:2], first[2]
-
-    def _drift_sizes(self) -> np.ndarray:
-        s = self.sensors
-        return np.array([s.position_drift, s.position_drift, s.heading_drift])
-
-    def _reading(self, pose: Pose) -> np.ndarray:
-        s, random = self.sensors, self.random
-        keep = math.exp(-STEP / self.DRIFT_TIME)
-        self.drift = keep * self.drift + random.normal(0.0, self._drift_sizes()) * math.sqrt(
-            1 - keep**2)
-        noise = random.normal(0.0, [s.position_error, s.position_error, s.heading_error])
-        return np.array([pose.x, pose.y, pose.heading]) + self.drift + noise
-
-    def update(self, car: ParkingCar) -> tuple[Pose, float]:
-        s, random = self.sensors, self.random
-        self.odometry.update(OwnMotion(car.speed + random.normal(0.0, s.speed_error),
-                                       car.acceleration + random.normal(0.0, 0.05),
-                                       car.yaw_rate + random.normal(0.0, s.yaw_rate_error)))
-        self.waiting.append(self._reading(car.pose))
-        # Compare the late reading with where we thought we were at that time.
-        position, heading, _ = self.odometry.at(len(self.waiting) - 1)
-        reading = self.waiting[0]
-        self.odometry.position = self.odometry.position + self.TRUST * (reading[:2] - position)
-        self.odometry.heading += self.TRUST * wrap(reading[2] - heading)
-        return Pose(*map(float, self.odometry.position), self.odometry.heading), self.odometry.speed
+class ParkingSenses(Localisation):
+    """Position estimate plus what the car sees of its surroundings."""
 
     def proximity(self, clearance: float) -> float:
         return max(0.0, clearance + self.random.normal(0.0, self.sensors.proximity_error))
@@ -150,8 +81,8 @@ def attempt(scenario: ParkingScenario, seed: int, driver_name: str = "planner",
             sensors: str = "normal", window=None) -> Attempt:
     """One complete attempt: sense, decide, move, repeat until parked or stopped."""
     lot = lots.build(scenario, seed)
-    car, quality = ParkingCar(lot.start), SENSORS[sensors]
-    localisation = Localisation(quality, lot.start, seed) if quality else None
+    car, quality = KinematicCar(lot.start), SENSORS[sensors]
+    localisation = ParkingSenses(quality, lot.start, seed) if quality else None
     seen = localisation.see(lot.obstacles) if localisation else lot.obstacles
     driver = ParkingDriver(lot.goal, seen, Actuators.STEERING_RATE * STEP,
                            avoid=DRIVERS[driver_name])
@@ -205,7 +136,10 @@ def attempt_case(case: tuple) -> dict:
             **result.metrics}
 
 
-def save(result: Attempt, folder: FilePath) -> None:
+def save(result: Attempt, results: FilePath) -> FilePath:
+    """Write the recording. Running the same case again replaces it."""
+    folder = results / (f"park_{result.scenario.name}_{result.driver}_{result.sensors}"
+                        f"_seed{result.seed}")
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "telemetry.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, list(result.rows[0]), lineterminator="\n")
@@ -217,3 +151,4 @@ def save(result: Attempt, folder: FilePath) -> None:
                "passed": result.passed, "metrics": result.metrics, "checks": result.checks,
                "plans": len(result.plans), "planning_seconds": result.planning_seconds}
     (folder / "run.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return folder

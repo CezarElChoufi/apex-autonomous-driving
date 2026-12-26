@@ -1,0 +1,21 @@
+description = "Turn left from a side road, across one stream and into another"
+layout = "crossing"
+to = "west"
+speed_limit = 13.9
+time_limit = 120.0
+
+[start]
+distance = [55.0, 75.0]
+speed = [8.0, 12.0]
+
+[[stream]]
+from = "west"
+to = ["east", "south"]
+headway = 8.0          # s between cars on average, arriving at random
+speed = [10.0, 14.0]
+
+[[stream]]
+from = "east"
+to = ["west", "north"]
+headway = 8.0          # s between cars on average, arriving at random
+speed = [10.0, 14.0]

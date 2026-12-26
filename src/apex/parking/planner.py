@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from apex.parking.car import CENTRE_AHEAD, LENGTH, WHEELBASE, WIDTH, Pose, Rectangle, wrap
+from apex.car import CENTRE_AHEAD, LENGTH, WHEELBASE, WIDTH, Pose, Rectangle, wrap
 from apex.parking.curves import advance, all_curves
 
 

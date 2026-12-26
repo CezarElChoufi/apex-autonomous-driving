@@ -1,0 +1,27 @@
+description = "Roundabout: give way to cars inside it and take the third exit, going left"
+layout = "roundabout"
+to = "west"
+speed_limit = 13.9
+time_limit = 120.0
+
+[start]
+distance = [60.0, 80.0]
+speed = [8.0, 12.0]
+
+[[stream]]
+from = "west"
+to = ["south", "east", "north"]
+headway = 9.0          # s between cars on average, arriving at random
+speed = [9.0, 13.0]
+
+[[stream]]
+from = "north"
+to = ["west", "south", "east"]
+headway = 9.0          # s between cars on average, arriving at random
+speed = [9.0, 13.0]
+
+[[stream]]
+from = "east"
+to = ["north", "west", "south"]
+headway = 9.0          # s between cars on average, arriving at random
+speed = [9.0, 13.0]
