@@ -1,0 +1,4 @@
+# The 3D simulator gets an environment of its own (.venv-metadrive): it needs pygame and
+# opencv-python, which overwrite the pygame-ce and opencv-python-headless of this project.
+metadrive-simulator==0.5.0
+numpy==2.5.5

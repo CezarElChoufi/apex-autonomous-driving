@@ -19,9 +19,9 @@ road-certified.
 | 3a. Noisy sensors and tracking | Done: [how it works](docs/milestone-3.md) |
 | 3b. Computer vision on real footage | Done: [results](docs/milestone-3b.md) |
 | 4a. Automatic parking | Done: [how it works](docs/milestone-4a.md) |
-| 4b. Junctions and roundabouts | Built and tested: [how it works](docs/milestone-4b.md) |
+| 4b. Junctions and roundabouts | Done: [how it works](docs/milestone-4b.md) |
 | 5. Dashboard in the browser | Built and tested: [how it works](docs/milestone-5.md) |
-| 6. The same driver in CARLA, a 3D simulator | Next |
+| 6. A 3D view: in MetaDrive if it runs well on the laptop | Next |
 
 With simulated noisy sensors, the driver passes 200 of 200 held-out runs in ten
 scenarios. Without our tracking software, the same driver passes 150 and has 3
@@ -107,7 +107,7 @@ Each run saves its telemetry, a summary, a plot and a recording for the dashboar
 | `src/apex/evaluation.py` | Metrics and pass limits |
 | `src/apex/runner.py` | Runs, records and reloads |
 | `configs/` | Roads, traffic, junctions, parking layouts and starting conditions |
-| `scripts/` | Smoke test, laptop benchmark, stress test and data download |
+| `scripts/` | Smoke test, benchmarks, stress test and data download |
 
 ## Components and dependencies
 
