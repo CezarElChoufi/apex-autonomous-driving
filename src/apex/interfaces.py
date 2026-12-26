@@ -8,18 +8,43 @@ VehicleState goes only to the telemetry and the evaluator, so a driver cannot us
 information that a real car would not have.
 
 Units are metres, seconds and radians. Axes follow the automotive standard
-ISO 8855: x points forward, y points left, and positive angles turn left.
+ISO 8855: x points forward, y points left, and positive angles turn left. Lanes are
+numbered from the left, starting at 0.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
+
+import numpy as np
 
 if TYPE_CHECKING:
     from apex.scenario import Scenario
 
 STEP = 0.05  # seconds between decisions (20 per second)
+CAR_LENGTH = 5.0
+CAR_WIDTH = 2.0
+LANE_WIDTH = 4.0
+
+
+@dataclass(frozen=True)
+class Lane:
+    """The centre line of one lane near the car."""
+
+    points: np.ndarray  # (n, 2) positions relative to the car, from behind it to ahead
+    remaining: float = math.inf  # distance until the lane ends; infinite if it does not
+
+
+@dataclass(frozen=True)
+class DetectedVehicle:
+    """Another road user, as a tracking system would report it."""
+
+    id: int  # stays the same for the same vehicle
+    x: float  # position of its centre relative to our car
+    y: float
+    speed: float
 
 
 @dataclass(frozen=True)
@@ -32,7 +57,9 @@ class Observation:
 
     speed: float
     target_speed: float  # cruise speed requested for this road
-    lane_ahead: tuple[tuple[float, float], ...]  # lane-centre points, relative to the car
+    lanes: tuple[Lane, ...]  # from left to right
+    lane_index: int  # the lane our car is in
+    vehicles: tuple[DetectedVehicle, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -64,8 +91,26 @@ class VehicleState:
     acceleration: float
     steering: float
     lateral_acceleration: float
-    progress: float  # distance travelled along the lane
-    lateral_error: float  # distance from the lane centre, positive to the left
+    progress: float  # distance travelled along the road
+    across: float  # distance from the leftmost lane's centre, positive to the left
+    lane: int
+    lane_count: int
+    lateral_error: float  # distance from the nearest lane centre, positive to the left
+    traffic_count: int
+    lead_gap: float  # to the nearest car in our path; not-a-number if there is none
+    lead_speed: float
+    braking_caused: float  # hardest braking of any car that is reacting to us
+
+
+@dataclass(frozen=True)
+class TrafficState:
+    """Ground truth for one other road user, recorded for replay."""
+
+    id: int
+    x: float
+    y: float
+    heading: float
+    speed: float
 
 
 class Driver(Protocol):
@@ -79,8 +124,11 @@ class Simulator(Protocol):
     def state(self) -> VehicleState: ...
 
     @property
+    def traffic(self) -> tuple[TrafficState, ...]: ...
+
+    @property
     def outcome(self) -> str | None:
-        """None while running, then "completed", "left the road" or "time limit"."""
+        """None while running, then "completed", "collision", "left the road" or "time limit"."""
 
     def reset(self, scenario: Scenario, seed: int) -> Observation: ...
 

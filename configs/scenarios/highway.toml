@@ -1,0 +1,37 @@
+description = "Three-lane highway with gentle bends and random traffic"
+target_speed = 28.0
+time_limit = 90.0
+
+[start]
+speed = [22.0, 26.0]
+lane = 2
+
+[[road]]
+length = 500.0
+lanes = 3
+
+[[road]]
+length = 400.0
+lanes = 3
+radius = 600.0
+turn = "left"
+
+[[road]]
+length = 400.0
+lanes = 3
+radius = 500.0
+turn = "right"
+
+[[road]]
+length = 300.0
+lanes = 3
+
+[random_traffic]
+lanes = [0, 1, 2]
+spacing = [40.0, 100.0]
+speed = [18.0, 25.0]
+from = -100.0
+to = 350.0
+
+[limits]
+max_braking_mps2 = 5.0

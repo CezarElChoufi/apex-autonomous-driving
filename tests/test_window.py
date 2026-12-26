@@ -5,10 +5,10 @@ import math
 import pygame
 import pytest
 
+from apex.interfaces import LANE_WIDTH, TrafficState
 from apex.runner import execute
 from apex.scenario import load_scenario
-from apex.simulator import LANE_WIDTH
-from apex.window import Window, WindowClosed
+from apex.window import TRAFFIC_COLOR, Window, WindowClosed
 
 
 @pytest.fixture
@@ -36,6 +36,14 @@ def test_lane_lines_are_drawn_beside_the_car(window):
             x = car[0] - away * math.sin(row["heading"])
             y = car[1] - away * math.cos(row["heading"])
             assert has_white_nearby(window.view, x, y), (row["progress"], side)
+
+
+def test_other_cars_are_drawn_where_they_are(window):
+    row = execute(load_scenario("curves"), seed=0).rows[0]
+    window.show(row, (TrafficState(1, row["x"] + 20.0, row["y"] + 4.0, 0.0, 10.0),))
+    x, y = window.view.vec2pix(window.car.position)
+    scale = window.view.scaling
+    assert window.view.get_at((int(x + 20 * scale), int(y - 4 * scale)))[:3] == TRAFFIC_COLOR
 
 
 def test_closing_the_window_stops_the_run(window):

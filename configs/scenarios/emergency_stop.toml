@@ -1,0 +1,29 @@
+description = "One lane: the car ahead makes an emergency stop"
+target_speed = 25.0
+time_limit = 60.0
+
+[start]
+speed = [20.0, 23.0]
+offset = 0.2
+
+[[road]]
+length = 700.0
+
+[[traffic]]
+lane = 0
+gap = [35.0, 50.0]
+speed = [20.0, 23.0]
+
+[[traffic.events]]
+time = [8.0, 14.0]
+speed = 0.0
+rate = [6.0, 8.0]
+
+[[traffic.events]]
+time = [24.0, 26.0]
+speed = 20.0
+rate = 1.5
+
+[limits]
+max_braking_mps2 = 8.6 # the tyre limit plus drag
+min_time_to_collision_s = 1.0

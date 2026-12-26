@@ -1,0 +1,25 @@
+description = "On-ramp: join a busy lane before our own lane ends"
+target_speed = 22.0
+time_limit = 70.0
+
+[start]
+speed = [15.0, 18.0]
+lane = 1
+
+[[road]]
+length = 320.0
+lanes = 2
+
+[[road]]
+length = 480.0
+lanes = 1              # the right-hand lane ends here
+
+[random_traffic]
+lanes = [0]
+spacing = [30.0, 70.0] # m between bumpers
+speed = [18.0, 21.0]
+from = -150.0          # m, relative to our car
+to = 250.0
+
+[limits]
+max_braking_mps2 = 5.0

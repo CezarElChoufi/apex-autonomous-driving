@@ -1,12 +1,12 @@
 """The lightweight simulator backend, built on HighwayEnv.
 
-HighwayEnv supplies the lane shapes and the vehicle motion (a "kinematic bicycle":
-the car goes where its wheels point, without tyre slip). This file adds what a
-controller has to cope with in practice: actuators that respond with a delay,
-air and rolling resistance, and hills.
+HighwayEnv supplies the lane shapes, our car's basic motion (a "kinematic bicycle":
+the car goes where its wheels point, without tyre slip) and collision detection. This
+file adds what a controller has to cope with in practice: actuators that respond with
+a delay, air and rolling resistance, hills, and other road users.
 
-HighwayEnv's y axis points right and its angles are clockwise. The conversion to
-the project's axes (y to the left) happens only in this file.
+HighwayEnv's y axis points right and its angles are clockwise. The conversion to the
+project's axes (y to the left) happens only in this file.
 """
 
 from __future__ import annotations
@@ -14,17 +14,18 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from highway_env.road.lane import CircularLane, LineType, StraightLane
-from highway_env.road.road import Road, RoadNetwork
 from highway_env.vehicle.kinematics import Vehicle
 
-from apex.interfaces import STEP, Command, Observation, VehicleState
-from apex.scenario import RoadSegment, Scenario
+from apex.interfaces import (CAR_LENGTH, LANE_WIDTH, STEP, Command, DetectedVehicle, Lane,
+                             Observation, TrafficState, VehicleState)
+from apex.road import RoadPath
+from apex.scenario import Scenario
+from apex.traffic import BODY_OVERLAP, create_traffic
 
-LANE_WIDTH = 4.0
 START_PROGRESS = 5.0
-VIEW_DISTANCE = 120.0
-VIEW_SPACING = 2.0  # wider spacing cuts across bends and skews the steering
+VIEW_AHEAD = 150.0
+VIEW_BEHIND = 100.0
+POINT_SPACING = 2.0  # wider spacing cuts across bends and skews the steering
 GRAVITY = 9.81
 
 
@@ -62,70 +63,8 @@ def resistance(speed: float, grade: float) -> float:
     return rolling + 0.0003 * speed**2 + GRAVITY * math.sin(math.atan(grade))
 
 
-class RoadPath:
-    """Joins the scenario's segments into one lane measured by distance travelled."""
-
-    def __init__(self, segments: tuple[RoadSegment, ...]):
-        self.segments = segments
-        self.lanes = []
-        self.starts = []
-        self.length = 0.0
-        position, heading = np.zeros(2), 0.0
-        for segment in segments:
-            lane = self._make_lane(segment, position, heading)
-            self.lanes.append(lane)
-            self.starts.append(self.length)
-            self.length += segment.length
-            position, heading = lane.position(segment.length, 0), lane.heading_at(segment.length)
-
-    @staticmethod
-    def _make_lane(segment: RoadSegment, start: np.ndarray, heading: float):
-        style = {"width": LANE_WIDTH, "line_types": (LineType.CONTINUOUS,) * 2}
-        if segment.radius is None:
-            direction = np.array([math.cos(heading), math.sin(heading)])
-            return StraightLane(start, start + segment.length * direction, **style)
-        side = 1 if segment.turn == "right" else -1
-        to_centre = side * np.array([-math.sin(heading), math.cos(heading)])
-        start_angle = heading - side * math.pi / 2
-        return CircularLane(
-            start + segment.radius * to_centre, segment.radius, start_angle,
-            start_angle + side * segment.length / segment.radius,
-            clockwise=side == 1, **style,
-        )
-
-    def index_at(self, progress: float) -> int:
-        """Which segment a distance falls in. Past either end, the nearest one."""
-        return max(0, int(np.searchsorted(self.starts, progress, side="right")) - 1)
-
-    def position(self, progress: float) -> np.ndarray:
-        i = self.index_at(progress)
-        return self.lanes[i].position(progress - self.starts[i], 0)
-
-    def heading(self, progress: float) -> float:
-        i = self.index_at(progress)
-        return self.lanes[i].heading_at(progress - self.starts[i])
-
-    def grade(self, progress: float) -> float:
-        return self.segments[self.index_at(progress)].grade
-
-    def locate(self, position: np.ndarray, near: float) -> tuple[float, float]:
-        """Return (progress, offset to the right), searching forwards from `near`."""
-        i = self.index_at(near)
-        while True:
-            along, right = self.lanes[i].local_coordinates(position)
-            if along <= self.lanes[i].length or i == len(self.lanes) - 1:
-                return self.starts[i] + float(along), float(right)
-            i += 1
-
-    def build_road(self) -> Road:
-        network = RoadNetwork()
-        for i, lane in enumerate(self.lanes):
-            network.add_lane(str(i), str(i + 1), lane)
-        return Road(network=network, np_random=np.random.RandomState(0))
-
-
 class HighwaySimulator:
-    """One car on one lane. Implements the `Simulator` interface."""
+    """Our car on a road with other road users. Implements the `Simulator` interface."""
 
     wheelbase = Vehicle.LENGTH  # HighwayEnv puts the axles at the bumpers
 
@@ -133,24 +72,33 @@ class HighwaySimulator:
         random = np.random.default_rng(seed)
         start = scenario.start
         speed = random.uniform(*start.speed)
-        right = random.uniform(-start.offset, start.offset)
+        right = start.lane * LANE_WIDTH + random.uniform(-start.offset, start.offset)
         turn = math.radians(random.uniform(-start.heading, start.heading))
 
         self.scenario = scenario
         self.path = RoadPath(scenario.road)
         self.road = self.path.build_road()
-        self.car = Vehicle(self.road, self.path.lanes[0].position(START_PROGRESS, right),
+        self.car = Vehicle(self.road, self.path.position(START_PROGRESS, right),
                            self.path.heading(START_PROGRESS) + turn, speed)
-        self.road.vehicles.append(self.car)
+        self.others = create_traffic(scenario, self.road, self.path, START_PROGRESS, random)
+        self.road.vehicles = [self.car, *self.others]
         self.actuators = Actuators()
         self.steps = 0
         self.progress, self.right = START_PROGRESS, right
+        self.braking_caused = 0.0
+
+        self.stations = np.arange(START_PROGRESS - VIEW_BEHIND - POINT_SPACING,
+                                  self.path.length + VIEW_AHEAD + 50.0, POINT_SPACING)
+        self.lane_points = [self.path.lane_points(lane, self.stations)
+                            for lane in range(scenario.road[0].lanes)]
+        self.lane_ends = [self.path.lane_end(lane) for lane in range(scenario.road[0].lanes)]
         return self._observe()
 
     def step(self, command: Command) -> Observation:
+        self._plan_traffic()
         self.actuators.update(command)
         acceleration = self.actuators.acceleration - resistance(
-            self.car.speed, self.path.grade(self.progress))
+            self.car.speed, self.path.segment_at(self.progress).grade)
         # Brakes and hills may stop the car but never push it backwards.
         acceleration = max(acceleration, -self.car.speed / STEP)
         self.car.act({"acceleration": acceleration, "steering": -self.actuators.steering})
@@ -159,9 +107,36 @@ class HighwaySimulator:
         self.progress, self.right = self.path.locate(self.car.position, near=self.progress)
         return self._observe()
 
+    def _plan_traffic(self) -> None:
+        """Let every other car react to whoever is ahead of it, including us."""
+        self.braking_caused = 0.0
+        if not self.others:
+            return
+        progress = np.array([self.progress, *(car.progress for car in self.others)])
+        right = np.array([self.right, *(car.right for car in self.others)])
+        vehicles = [self.car, *self.others]
+        accelerations = [self.car.action["acceleration"], *(c.acceleration for c in self.others)]
+        for i, car in enumerate(self.others, start=1):
+            leader = _nearest_ahead(i, progress, right)
+            gap = math.inf if leader is None else progress[leader] - progress[i] - CAR_LENGTH
+            car.plan(self.steps * STEP, float(gap), float(vehicles[leader or 0].speed),
+                     float(accelerations[leader or 0]))
+            if leader == 0:
+                self.braking_caused = max(self.braking_caused, -car.acceleration)
+
+    @property
+    def lane_count(self) -> int:
+        return self.path.segment_at(self.progress).lanes
+
+    @property
+    def lane(self) -> int:
+        return int(np.clip(round(self.right / LANE_WIDTH), 0, self.lane_count - 1))
+
     @property
     def outcome(self) -> str | None:
-        if abs(self.right) > LANE_WIDTH / 2:
+        if self.car.crashed:
+            return "collision"
+        if not -0.5 <= self.right / LANE_WIDTH <= self.lane_count - 0.5:
             return "left the road"
         if self.progress >= self.path.length:
             return "completed"
@@ -173,6 +148,14 @@ class HighwaySimulator:
     def state(self) -> VehicleState:
         slip = math.atan(math.tan(self.actuators.steering) / 2)
         yaw_rate = self.car.speed * math.sin(slip) / (self.wheelbase / 2)
+        lead_gap = lead_speed = math.nan
+        if self.others:
+            leader = _nearest_ahead(
+                0, np.array([self.progress, *(car.progress for car in self.others)]),
+                np.array([self.right, *(car.right for car in self.others)]))
+            if leader is not None:
+                car = self.others[leader - 1]
+                lead_gap, lead_speed = car.progress - self.progress - CAR_LENGTH, car.speed
         return VehicleState(
             time=self.steps * STEP,
             x=float(self.car.position[0]),
@@ -183,14 +166,46 @@ class HighwaySimulator:
             steering=self.actuators.steering,
             lateral_acceleration=float(self.car.speed) * yaw_rate,
             progress=self.progress,
-            lateral_error=-self.right,
+            across=-self.right,
+            lane=self.lane,
+            lane_count=self.lane_count,
+            lateral_error=self.lane * LANE_WIDTH - self.right,
+            traffic_count=len(self.others),
+            lead_gap=float(lead_gap),
+            lead_speed=float(lead_speed),
+            braking_caused=float(self.braking_caused),
         )
 
+    @property
+    def traffic(self) -> tuple[TrafficState, ...]:
+        return tuple(TrafficState(car.id, float(car.position[0]), -float(car.position[1]),
+                                  -float(car.heading), float(car.speed)) for car in self.others)
+
     def _observe(self) -> Observation:
-        cos, sin = math.cos(self.car.heading), math.sin(self.car.heading)
-        points = []
-        for distance in np.arange(0.0, VIEW_DISTANCE + 0.1, VIEW_SPACING):
-            dx, dy = self.path.position(self.progress + distance) - self.car.position
-            points.append((float(cos * dx + sin * dy), float(sin * dx - cos * dy)))
+        first, last = np.searchsorted(
+            self.stations, [self.progress - VIEW_BEHIND, self.progress + VIEW_AHEAD])
+        lanes = tuple(
+            Lane(self._to_car_axes(self.lane_points[lane][first:last]),
+                 self.lane_ends[lane] - self.progress)
+            for lane in range(self.lane_count))
+        vehicles = []
+        if self.others:
+            relative = self._to_car_axes(np.array([car.position for car in self.others]))
+            vehicles = [DetectedVehicle(car.id, float(x), float(y), float(car.speed))
+                        for car, (x, y) in zip(self.others, relative)
+                        if -VIEW_BEHIND <= x <= VIEW_AHEAD]
         return Observation(speed=float(self.car.speed), target_speed=self.scenario.target_speed,
-                           lane_ahead=tuple(points))
+                           lanes=lanes, lane_index=self.lane, vehicles=tuple(vehicles))
+
+    def _to_car_axes(self, positions: np.ndarray) -> np.ndarray:
+        cos, sin = math.cos(self.car.heading), math.sin(self.car.heading)
+        dx, dy = (positions - self.car.position).T
+        return np.column_stack([cos * dx + sin * dy, sin * dx - cos * dy])
+
+
+def _nearest_ahead(own: int, progress: np.ndarray, right: np.ndarray) -> int | None:
+    """Index of the closest car ahead whose body is in the way sideways, if any."""
+    ahead = (progress > progress[own]) & (np.abs(right - right[own]) < BODY_OVERLAP)
+    if not ahead.any():
+        return None
+    return int(np.argmin(np.where(ahead, progress, np.inf)))

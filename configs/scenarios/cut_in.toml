@@ -1,0 +1,26 @@
+description = "Two lanes: a slower car moves into our lane just ahead"
+target_speed = 25.0
+time_limit = 60.0      # too short for coasting
+
+[start]
+speed = [23.0, 25.0]
+offset = 0.2
+heading = 1.0
+lane = 1               # lanes are numbered from the left, starting at 0
+
+[[road]]
+length = 1000.0
+lanes = 2
+
+[[traffic]]
+lane = 0
+gap = [35.0, 60.0]
+speed = [19.0, 21.0]
+
+[[traffic.events]]
+time = [3.0, 6.0]
+lane = 1               # change to this lane
+duration = 3.0
+
+[limits]
+max_braking_mps2 = 5.0

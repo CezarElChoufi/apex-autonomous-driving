@@ -1,6 +1,8 @@
-"""Draw a run on screen. Live runs and replays both draw from telemetry rows."""
+"""Draw a run on screen. Live runs and replays both draw from the recording."""
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 import pygame
@@ -8,14 +10,15 @@ from highway_env.road.graphics import RoadGraphics, WorldSurface
 from highway_env.vehicle.graphics import VehicleGraphics
 from highway_env.vehicle.kinematics import Vehicle
 
-from apex.interfaces import STEP
+from apex.interfaces import STEP, TrafficState
+from apex.road import RoadPath
 from apex.scenario import Scenario
-from apex.simulator import RoadPath
 
-ROAD_SIZE = (1100, 440)
+ROAD_SIZE = (1200, 440)
 PANEL_HEIGHT = 60
 PANEL_COLOR = (24, 27, 32)
 TEXT_COLOR = (236, 238, 240)
+TRAFFIC_COLOR = (100, 200, 255)  # ours is yellow, HighwayEnv's default
 
 
 class WindowClosed(Exception):
@@ -36,32 +39,45 @@ class Window:
         path = RoadPath(scenario.road)
         self.road = path.build_road()
         self.car = Vehicle(self.road, path.position(0.0))
+        self.others: dict[int, Vehicle] = {}
 
-    def show(self, row: dict) -> None:
-        """Draw one telemetry row, then wait so that playback runs at normal speed."""
+    def show(self, row: dict, traffic: tuple[TrafficState, ...] = ()) -> None:
+        """Draw one recorded step, then wait so that playback runs at normal speed."""
         if any(event.type == pygame.QUIT for event in pygame.event.get()):
             raise WindowClosed
-        self.car.position = np.array([row["x"], -row["y"]])  # back to HighwayEnv's axes
-        self.car.heading = -row["heading"]
+        self._place(self.car, row["x"], row["y"], row["heading"])
         self.car.action["steering"] = -row["steering"]
         self.view.move_display_window_to(self.car.position)
         RoadGraphics.display(self.road, self.view)
+        for state in traffic:
+            if state.id not in self.others:
+                self.others[state.id] = Vehicle(self.road, (0.0, 0.0))
+                self.others[state.id].color = TRAFFIC_COLOR
+            self._place(self.others[state.id], state.x, state.y, state.heading)
+            VehicleGraphics.display(self.others[state.id], self.view)
         VehicleGraphics.display(self.car, self.view)
+
         self.screen.fill(PANEL_COLOR)
         self.screen.blit(self.view, (0, 0))
+        gap = "-" if math.isnan(row["lead_gap"]) else f"{row['lead_gap']:.0f} m"
         readings = (
-            f"{row['time']:5.1f} s",
-            f"speed {row['speed'] * 3.6:3.0f} km/h",
-            f"target {row['chosen_speed'] * 3.6:3.0f} km/h",
+            f"{row['time']:.1f} s",
+            f"speed {row['speed'] * 3.6:.0f} km/h",
+            f"target {row['chosen_speed'] * 3.6:.0f} km/h",
+            f"gap ahead {gap}",
             f"off centre {row['lateral_error']:+.2f} m",
-            f"steering {np.degrees(row['steering']):+.1f} deg",
             row["reason"],
         )
-        for i, reading in enumerate(readings):
-            text = self.font.render(reading, True, TEXT_COLOR)
-            self.screen.blit(text, (20 + i * 182, ROAD_SIZE[1] + 20))
+        for reading, left in zip(readings, (20, 130, 320, 520, 740, 970)):
+            self.screen.blit(self.font.render(reading, True, TEXT_COLOR),
+                             (left, ROAD_SIZE[1] + 20))
         pygame.display.flip()
         self.clock.tick(round(1 / STEP))
+
+    @staticmethod
+    def _place(car: Vehicle, x: float, y: float, heading: float) -> None:
+        car.position = np.array([x, -y])  # back to HighwayEnv's axes
+        car.heading = -heading
 
     def close(self) -> None:
         pygame.quit()

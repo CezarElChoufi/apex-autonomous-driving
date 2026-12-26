@@ -2,11 +2,12 @@
 
 import math
 
+import numpy as np
 import pytest
 
 from apex.driver import (BaselineDriver, PurePursuitSteering, SpeedController,
                          bend_speed_limit)
-from apex.interfaces import STEP, Observation
+from apex.interfaces import STEP, Lane, Observation
 
 WHEELBASE = 5.0
 
@@ -18,15 +19,15 @@ def arc(radius, side=1, start=0.0):
         along = max(0.0, distance - start) / radius
         points.append((min(distance, start) + radius * math.sin(along),
                        side * radius * (1 - math.cos(along))))
-    return tuple(points)
+    return np.array(points)
 
 
 def straight(offset=0.0):
-    return tuple((float(d), offset) for d in range(0, 121, 2))
+    return np.array([(float(d), offset) for d in range(0, 121, 2)])
 
 
-def steer(lane, speed=15.0):
-    return PurePursuitSteering(WHEELBASE).steer(Observation(speed, 20.0, lane))
+def steer(path, speed=15.0):
+    return PurePursuitSteering(WHEELBASE).steer(path, speed)
 
 
 def test_no_steering_when_centred_on_a_straight_road():
@@ -41,8 +42,7 @@ def test_steers_towards_the_lane_centre():
 @pytest.mark.parametrize("side", [1, -1])
 def test_steering_in_a_steady_bend_matches_the_exact_geometry(side):
     # In a steady bend the rear axle, not the car's centre, points along the lane.
-    lane = tuple((x - WHEELBASE / 2, y) for x, y in arc(80.0, side))
-    assert steer(lane) == pytest.approx(side * math.atan(WHEELBASE / 80.0), rel=0.01)
+    assert steer(arc(80.0, side) - [WHEELBASE / 2, 0.0]) == pytest.approx(side * math.atan(WHEELBASE / 80.0), rel=0.01)
 
 
 @pytest.mark.parametrize("speed", [0.0, 5.0, 40.0, 300.0])
@@ -89,7 +89,7 @@ def test_a_distant_bend_allows_more_speed_than_a_near_one():
 
 def test_driver_explains_why_it_slows_down():
     driver = BaselineDriver(WHEELBASE)
-    assert driver.decide(Observation(22.0, 22.0, straight())).reason == "cruising"
-    decision = driver.decide(Observation(22.0, 22.0, arc(50.0, start=20.0)))
+    assert driver.decide(Observation(22.0, 22.0, (Lane(straight()),), 0)).reason == "cruising"
+    decision = driver.decide(Observation(22.0, 22.0, (Lane(arc(50.0, start=20.0)),), 0))
     assert decision.reason == "slowing for bend"
     assert decision.command.acceleration < 0

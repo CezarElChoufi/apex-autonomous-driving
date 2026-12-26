@@ -2,6 +2,11 @@
 
 **Exit criterion:** our code controls a simulated vehicle in simple scenarios and
 produces repeatable telemetry.
+**Result:** met, December 2026. The same seed gave the same recording, to six decimals,
+on the Windows laptop and on a Linux machine.
+
+This page describes the project as it was at commit `228e2d9`. That driver is still
+available as `--driver baseline`.
 
 ## The loop
 
@@ -58,12 +63,13 @@ Tuning changed one value: the P gain rose from 0.8 to 1.2, which cut the hill
 overshoot from 0.98 to 0.71 m/s. The lane points were also moved from 5 m to 2 m
 apart, because the wider spacing cut across bends.
 
-Reproduce with `python -m apex evaluate`.
+Reproduce with `python -m apex evaluate straight curves hill --driver baseline`.
 
 ## Known limits
 
 - **Perfect sensing.** The lane points and speed are exact. Noise comes in Milestone 3.
-- **No traffic.** The car is alone. Traffic comes in Milestone 2.
+- **No traffic.** This driver does not see other cars. [Milestone 2](milestone-2.md)
+  adds that.
 - **Simple physics.** There is no tyre slip, so results at high cornering loads would
   not carry over to a real car. Actuator delay and drag are plausible assumptions.
 - **Small offset in bends** (up to 0.095 m). Two causes were checked: the car's centre
