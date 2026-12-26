@@ -1,0 +1,12 @@
+description = "Back into a bay between two parked cars"
+layout = "bays"
+enter = "reverse"
+aisle = 6.0            # m wide
+bay_width = 2.5
+bay_length = 5.0
+time_limit = 90.0
+
+[start]                # each seed draws a random value from these ranges
+along = [-9.0, -4.0]   # m, relative to the free bay
+across = [2.6, 3.6]    # m from the edge of the bays
+heading = [-5.0, 5.0]  # degrees

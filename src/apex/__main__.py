@@ -14,6 +14,8 @@ from apex.evaluation import AT_LEAST, SEEN_AT_LEAST, SEEN_AT_MOST
 from apex import recorded
 from apex.runner import (DATA, DRIVERS, PROJECT, RESULTS, Run, execute, execute_case, fingerprint,
                          load, save, timeline)
+from apex.parking import cli as parking
+from apex.parking import lot as lots
 from apex.plot import save_plot
 from apex.scenario import load_scenario, scenario_names
 from apex.sensors import SENSORS
@@ -45,8 +47,12 @@ def print_checks(run: Run) -> None:
 
 
 def command_list(args) -> int:
+    print("Driving (python -m apex run <name>):")
     for name in scenario_names():
-        print(f"{name:<15} {load_scenario(name).description}")
+        print(f"  {name:<15} {load_scenario(name).description}")
+    print("Parking (python -m apex park <name>):")
+    for name in lots.names():
+        print(f"  {name:<15} {lots.load(name).description}")
     return 0
 
 
@@ -238,6 +244,8 @@ def main() -> int:
     command.add_argument("--workers", type=positive, default=max(1, (os.cpu_count() or 2) // 2),
                          help="how many runs to compute at the same time")
     command.set_defaults(action=command_evaluate)
+
+    parking.add_commands(commands, RESULTS, FIRST_HELD_OUT_SEED)
 
     command = commands.add_parser("vision", help="find cars in real recorded footage")
     command.add_argument("drive", nargs="?", default="dev",

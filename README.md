@@ -15,13 +15,17 @@ road-certified.
 | 1. Baseline steering and speed control | Done: [how it works](docs/milestone-1.md) |
 | 2. Traffic, following, merging and lane changes | Done: [how it works](docs/milestone-2.md) |
 | 3a. Noisy sensors and tracking | Done: [how it works](docs/milestone-3.md) |
-| 3b. Computer vision on real footage | Built and tested: [results](docs/milestone-3b.md) |
-| 4. Parking, intersections and roundabouts | Next |
+| 3b. Computer vision on real footage | Done: [results](docs/milestone-3b.md) |
+| 4a. Automatic parking | Built and tested: [how it works](docs/milestone-4a.md) |
+| 4b. Intersections and roundabouts | Next |
 
 With simulated noisy sensors, the driver passes 200 of 200 held-out runs in ten
 scenarios. Without our tracking software, the same driver passes 150 and has 3
 collisions. A [stress test](docs/milestone-3.md#stress-test) shows where it breaks: cars
 that cut in or stop suddenly from very close.
+
+**Automatic parking** passes 95 of 100 held-out attempts in five layouts, including
+parallel parking, without a collision. When it cannot park safely, it stops.
 
 On **real recorded footage**, our camera pipeline was compared with the recording car's
 radar on three drives it had never seen. It meets all targets on one, by day. It fails at
@@ -45,6 +49,8 @@ python -m apex list                                  # the scenarios
 python -m apex run merge --window                    # drive one and watch
 python -m apex replay results\merge_traffic_normal_seed0  # watch the recording
 python -m apex evaluate                              # 20 random starts per scenario
+python -m apex park parallel --window                # park the car and watch
+python -m apex evaluate-parking                      # 20 random starts per layout
 python -m pytest                                     # automated tests
 python scripts\stress_test.py                        # look for the breaking point
 python scripts\download_data.py                      # real footage and the detection model
@@ -69,6 +75,7 @@ for comparison:
 |---|---|
 | `src/apex/interfaces.py` | What passes between driver and simulator |
 | `src/apex/planner.py` | Our traffic-aware driver: lanes, gaps and the safety layer |
+| `src/apex/parking/` | Automatic parking: planner, control, safety layer and tests |
 | `src/apex/perception.py` | Our tracking: from noisy readings to a stable picture |
 | `src/apex/vision.py`, `recorded.py` | Finding cars in real footage and checking against radar |
 | `src/apex/world.py` | Sorts the tracked cars into lanes |
@@ -78,7 +85,7 @@ for comparison:
 | `src/apex/traffic.py` | The other cars |
 | `src/apex/evaluation.py` | Metrics and pass limits |
 | `src/apex/runner.py` | Runs, records and reloads |
-| `configs/scenarios/` | Roads, traffic and starting conditions |
+| `configs/` | Roads, traffic, parking layouts and starting conditions |
 | `scripts/` | Smoke test, laptop benchmark, stress test and data download |
 
 ## Components and dependencies

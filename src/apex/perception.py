@@ -30,8 +30,9 @@ class Odometry:
 
     SPEED_TRUST = 0.1  # share of each speedometer reading used to correct the estimate
 
-    def __init__(self, wheelbase: float):
+    def __init__(self, wheelbase: float, reverses: bool = False):
         self.wheelbase = wheelbase
+        self.slowest = -math.inf if reverses else 0.0
         self.speed: float | None = None
         self.position = np.zeros(2)
         self.heading = 0.0
@@ -45,7 +46,8 @@ class Odometry:
             predicted = self.speed + motion.acceleration * STEP
             self.position = self.position + self.velocity * STEP
             self.heading += motion.yaw_rate * STEP
-            self.speed = max(0.0, predicted + self.SPEED_TRUST * (motion.speed - predicted))
+            self.speed = max(self.slowest,
+                             predicted + self.SPEED_TRUST * (motion.speed - predicted))
         # While turning, the middle of the car also moves slightly sideways.
         self.sideways = motion.yaw_rate * self.wheelbase / 2
         self.history.append((self.position, self.heading, self.velocity))

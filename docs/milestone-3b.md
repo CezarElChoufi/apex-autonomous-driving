@@ -56,9 +56,11 @@ training data, and an improved version would need new, unseen drives.
 
 ### Speed
 
-The network needs about 0.12 s per image in our Linux environment, without a graphics
-card. That is about 8 images per second, not the 20 that the recording has. The analysis
+The network needs 0.146 s per image on the laptop (Core i7-1165G7, without using the
+graphics card). That is about 7 images per second, not the 20 that the recording has. The analysis
 is therefore done offline and is not real-time.
+
+The laptop gave exactly the same accuracy on the dev drive as our Linux environment.
 
 ## Reproduce
 

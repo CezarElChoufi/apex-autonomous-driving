@@ -45,10 +45,13 @@ class Actuators:
         self.acceleration = 0.0
         self.steering = 0.0
 
-    def update(self, command: Command) -> None:
+    def update(self, command: Command, reversing: bool = False) -> None:
         if not (math.isfinite(command.acceleration) and math.isfinite(command.steering)):
             raise ValueError(f"The driver sent an invalid command: {command}")
-        wanted = float(np.clip(command.acceleration, -self.MAX_BRAKING, self.MAX_ACCELERATION))
+        # When reversing, braking means accelerating forwards.
+        limits = ((-self.MAX_ACCELERATION, self.MAX_BRAKING) if reversing
+                  else (-self.MAX_BRAKING, self.MAX_ACCELERATION))
+        wanted = float(np.clip(command.acceleration, *limits))
         blend = 1.0 - math.exp(-STEP / self.ACCELERATION_LAG)
         self.acceleration += blend * (wanted - self.acceleration)
 

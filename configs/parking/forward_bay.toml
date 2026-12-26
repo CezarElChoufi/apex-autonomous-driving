@@ -1,0 +1,12 @@
+description = "Drive forwards into a bay between two parked cars"
+layout = "bays"
+enter = "forward"
+aisle = 6.5
+bay_width = 2.6
+bay_length = 5.0
+time_limit = 90.0
+
+[start]
+along = [-12.0, -7.0]
+across = [2.8, 4.0]
+heading = [-5.0, 5.0]

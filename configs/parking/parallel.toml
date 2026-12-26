@@ -1,0 +1,12 @@
+description = "Parallel parking at the kerb, in a gap 1.8 m longer than the car"
+layout = "kerb"
+enter = "reverse"
+aisle = 5.5            # m of road beside the parked cars
+bay_width = 2.4
+bay_length = 6.5
+time_limit = 90.0
+
+[start]
+along = [-4.0, 3.0]
+across = [1.4, 2.2]
+heading = [-4.0, 4.0]
