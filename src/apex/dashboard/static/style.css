@@ -17,6 +17,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--plane); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
 header { display: flex; align-items: center; gap: 28px; padding: 0 24px; min-height: 56px;
          background: var(--surface); border-bottom: 1px solid var(--line); flex-wrap: wrap; }

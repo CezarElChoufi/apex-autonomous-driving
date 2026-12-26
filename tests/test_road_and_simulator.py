@@ -5,10 +5,11 @@ import math
 import numpy as np
 import pytest
 
+from apex.actuators import Actuators
 from apex.interfaces import STEP, Command
 from apex.road import RoadPath
 from apex.scenario import RoadSegment, Scenario, load_scenario, scenario_names
-from apex.simulator import Actuators, HighwaySimulator
+from apex.simulator import HighwaySimulator
 
 
 def make_scenario(*road, speed=10.0, target=10.0, time_limit=60.0):

@@ -1,121 +1,124 @@
 # APEX Autonomous
 
-A simulation-only autonomous driving research platform. Our own software observes
-the road, decides, and controls a simulated car. Every run is recorded, scored
-against fixed limits, and repeats to the millimetre for the same random seed.
+Software that drives a simulated car: it senses, tracks other cars, plans, brakes in an
+emergency, gives way at junctions and parks. It is tested on hundreds of situations it has
+never seen, and the failures are reported along with the successes.
 
-This is a student research project. It never controls a real vehicle and is not
-road-certified.
+![Our car overtaking. The orange frames show where its own tracking believes the other cars are](docs/images/metadrive.jpg)
 
-![The dashboard: two drivers in the same traffic](docs/images/dashboard.png)
+**This is a student research project in simulation only.** It never controls a real vehicle
+and is not road-certified.
 
-## Status
+## What it can do
 
-| Milestone | State |
-|---|---|
-| 0. Laptop benchmark and setup | Done: [results](docs/milestone-0.md) |
-| 1. Baseline steering and speed control | Done: [how it works](docs/milestone-1.md) |
-| 2. Traffic, following, merging and lane changes | Done: [how it works](docs/milestone-2.md) |
-| 3a. Noisy sensors and tracking | Done: [how it works](docs/milestone-3.md) |
-| 3b. Computer vision on real footage | Done: [results](docs/milestone-3b.md) |
-| 4a. Automatic parking | Done: [how it works](docs/milestone-4a.md) |
-| 4b. Junctions and roundabouts | Done: [how it works](docs/milestone-4b.md) |
-| 5. Dashboard in the browser | Built and tested: [how it works](docs/milestone-5.md) |
-| 6. A 3D view: in MetaDrive if it runs well on the laptop | Next |
+| Ability | Passed on unseen situations | Collisions |
+|---|---:|---:|
+| Motorway driving: follow, overtake, merge, emergency stop | 200 of 200 | 0 |
+| The same driver, unchanged, in a [3D simulator with real physics](docs/milestone-6.md) | 63 of 80 | 0 |
+| [Junctions and roundabouts](docs/milestone-4b.md) with buildings that block the view | 133 of 140 | 0 |
+| [Parking](docs/milestone-4a.md), including parallel parking | 95 of 100 | 0 |
 
-With simulated noisy sensors, the driver passes 200 of 200 held-out runs in ten
-scenarios. Without our tracking software, the same driver passes 150 and has 3
-collisions. A [stress test](docs/milestone-3.md#stress-test) shows where it breaks: cars
-that cut in or stop suddenly from very close.
+A run passes only if it meets *every* limit for safety and comfort. The limits were fixed
+before the first run, and the sensors are noisy and late in all of them.
 
-**Automatic parking** passes 95 of 100 held-out attempts in five layouts, including
-parallel parking, without a collision. When it cannot park safely, it stops.
+**Why these numbers mean something:** simple drivers fail the same tests. One that never
+gives way crashes in 22 of the 140 junction runs. One that ignores parked cars hits something
+in all 100 parking attempts. Without our tracking software, the motorway driver passes 150
+of 200 and crashes 3 times.
 
-At **junctions and roundabouts** it passes 133 of 140 held-out runs without a collision.
-In the other seven it waited too long. A driver that never gives way passes 79 in the same
-traffic and crashes 22 times.
+**What does not work well:** in the 3D world, the car takes very tight bends slightly too fast
+for comfort, which is why 17 drives did not pass. At busy roundabouts it sometimes waits too
+long. On [real camera footage](docs/milestone-3b.md), the detection meets its targets by day,
+but at night it finds only 41% of the cars. Each page linked here lists its known limits.
 
-On **real recorded footage**, our camera pipeline was compared with the recording car's
-radar on three drives it had never seen. It meets all targets on one, by day. It fails at
-night, where it finds only 41% of the cars, and in dense traffic, where distances are off
-by 15%.
+## Try it
 
-## Setup (Windows, PowerShell)
-
-Needs Python 3.13. From the project folder:
+Needs Windows and Python 3.13. In PowerShell, from the project folder:
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-```
-
-## Use
-
-The easiest way is the dashboard. It opens in the browser and needs no commands:
-
-```powershell
 python -m apex dashboard
 ```
 
-Everything also works from the terminal:
+The dashboard opens in the browser. Choose a situation, watch it, and compare two drivers in
+the same traffic:
+
+![The dashboard: the same traffic with a careful and a reckless driver](docs/images/dashboard.png)
+
+For the 3D world, install MetaDrive once in an environment of its own (about 1 GB):
 
 ```powershell
-python -m apex list                                  # the scenarios
-python -m apex run merge --window                    # drive one and watch
-python -m apex replay results\merge_traffic_normal_seed0  # watch the recording
-python -m apex evaluate                              # 20 random starts per scenario
-python -m apex park parallel --window                # park the car and watch
-python -m apex evaluate-parking                      # 20 random starts per layout
-python -m apex junction roundabout --window          # give way and watch
-python -m apex evaluate-junctions                    # 20 random situations per junction
+py -3.13 -m venv .venv-metadrive
+.\.venv-metadrive\Scripts\python.exe -m pip install -r requirements-metadrive.txt
+python -m apex drive3d traffic --window
+```
+
+<details>
+<summary>All commands</summary>
+
+```powershell
+python -m apex list                                  # every scenario
+python -m apex run merge --window                    # drive on a road and watch
+python -m apex junction roundabout --window          # give way
+python -m apex park parallel --window                # park
+python -m apex drive3d busy --window                 # drive in 3D
+python -m apex evaluate                              # 20 random situations per road
+python -m apex evaluate-junctions                    # the same for junctions,
+python -m apex evaluate-parking                      # parking
+python -m apex evaluate3d                            # and the 3D world
+python -m apex replay results\merge_traffic_normal_seed0  # watch a recording again
 python -m pytest                                     # automated tests
 python scripts\stress_test.py                        # look for the breaking point
 python scripts\download_data.py                      # real footage and the detection model
 python -m apex vision --video                        # find cars in the real footage
 ```
 
-In the window, our car is yellow, other cars are blue, and orange outlines show where our
-car believes they are.
+`--sensors` chooses `normal`, `poor` or `ideal` sensors, `--driver` another driver to
+compare with, and `--seed` another random situation. The same seed always gives the same
+run.
 
-Each run saves its telemetry, a summary, a plot and a recording for the dashboard in
-`results/`. Options for comparison:
+</details>
 
-| Option | Choices |
+## How it works
+
+The [architecture page](docs/architecture.md) explains the whole system with a diagram.
+Each part has a page about how it works, its results, and what testing found:
+
+| Part | |
 |---|---|
-| `--sensors` | `normal` (default), `poor` or `ideal` |
-| `--raw` | On roads: skip tracking and give the driver unprocessed readings |
-| `--driver` | Roads: `traffic` (default), `follower`, `baseline` or `none`. Junctions: `careful` (default), `reckless` or `timid`. Parking: `planner` (default) or `direct`. |
+| Laptop benchmark and choice of simulator | [Milestone 0](docs/milestone-0.md) |
+| Steering and speed control | [Milestone 1](docs/milestone-1.md) |
+| Traffic, lane changes, merging, safety layer | [Milestone 2](docs/milestone-2.md) |
+| Noisy sensors and tracking, with a [stress test](docs/milestone-3.md#stress-test) | [Milestone 3](docs/milestone-3.md) |
+| Computer vision on real footage | [Milestone 3b](docs/milestone-3b.md) |
+| Automatic parking | [Milestone 4a](docs/milestone-4a.md) |
+| Junctions and roundabouts | [Milestone 4b](docs/milestone-4b.md) |
+| Dashboard | [Milestone 5](docs/milestone-5.md) |
+| 3D world | [Milestone 6](docs/milestone-6.md) |
 
-## Layout
-
-| Path | Purpose |
+| Folder | Content |
 |---|---|
-| `src/apex/interfaces.py` | What passes between driver and simulator |
-| `src/apex/planner.py` | Our traffic-aware driver: lanes, gaps and the safety layer |
-| `src/apex/parking/` | Automatic parking: planner, control, safety layer and tests |
-| `src/apex/junction/` | Junctions: conflict zones, judging gaps, the other cars and tests |
-| `src/apex/dashboard/` | The local web page and its server |
-| `src/apex/recording.py` | One format for every kind of run, for the dashboard |
-| `src/apex/perception.py` | Our tracking: from noisy readings to a stable picture |
-| `src/apex/vision.py`, `recorded.py` | Finding cars in real footage and checking against radar |
-| `src/apex/world.py` | Sorts the tracked cars into lanes |
-| `src/apex/driver.py` | Our steering and speed control |
-| `src/apex/simulator.py`, `road.py` | HighwayEnv backend, actuators, drag and hills |
-| `src/apex/sensors.py` | Virtual sensors and their flaws |
-| `src/apex/traffic.py` | The other cars |
-| `src/apex/evaluation.py` | Metrics and pass limits |
-| `src/apex/runner.py` | Runs, records and reloads |
-| `configs/` | Roads, traffic, junctions, parking layouts and starting conditions |
-| `scripts/` | Smoke test, benchmarks, stress test and data download |
+| `src/apex/` | The software. [Architecture](docs/architecture.md) says what is where. |
+| `configs/` | Every scenario, as text files that can be changed without programming |
+| `tests/` | Automated tests |
+| `scripts/` | Benchmarks, stress test and data download |
 
 ## Components and dependencies
 
-The driver, tracking, virtual sensors, controllers, actuator model, traffic cars,
-scenarios, evaluation, telemetry and dashboard are included in this repository. The traffic cars use the published Intelligent Driver Model to keep their
-distance. Lane shapes, basic vehicle motion, collision detection and road drawing come from
-[HighwayEnv](https://highway-env.farama.org/). Its built-in driving policies are not used.
-The dashboard's server uses [FastAPI](https://fastapi.tiangolo.com/).
-The neural network that finds cars in images is the pretrained YOLOX-S; the real footage is
-from comma.ai. Neither is included here:
+The driver, tracking, virtual sensors, controllers, parking planner, junction logic,
+scenarios, evaluation, telemetry and dashboard are included in this repository. In the 2D world, so are the other cars, which keep their distance with the
+published Intelligent Driver Model.
+
+| From others | Used for |
+|---|---|
+| [HighwayEnv](https://highway-env.farama.org/) | 2D world: lane shapes, basic vehicle motion, collisions, drawing |
+| [MetaDrive](https://github.com/metadriverse/metadrive) | 3D world: roads, physics, picture, and the other cars with their drivers |
+| YOLOX-S, pretrained | Finding cars in images |
+| Real footage by comma.ai | Testing the camera software |
+| [FastAPI](https://fastapi.tiangolo.com/) | The dashboard's server |
+
+No built-in driving policy ever steers our car. The model, the footage and MetaDrive's 3D
+models are downloaded and not included here:
 [sources and licences](docs/milestone-3b.md#sources-and-licences).

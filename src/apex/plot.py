@@ -100,7 +100,7 @@ def _acceleration(axis, data) -> str:
 def _shade_road_features(run: Run, data: dict, axes) -> None:
     """Mark when the car was in a bend or on a slope."""
     start = 0.0
-    for segment in run.scenario.road:
+    for segment in getattr(run.scenario, "road", ()):  # 3D roads are not made of these
         end = start + segment.length
         inside = data["time"][(data["progress"] >= start) & (data["progress"] < end)]
         start = end

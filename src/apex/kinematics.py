@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 
+from apex.actuators import Actuators
 from apex.car import CENTRE_AHEAD, WHEELBASE, Pose
 from apex.interfaces import STEP, Command
-from apex.simulator import Actuators
 
 
 class KinematicCar:

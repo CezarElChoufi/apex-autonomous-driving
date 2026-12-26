@@ -1,0 +1,102 @@
+"""The 3D commands: `python -m apex drive3d` and `python -m apex evaluate3d`."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from collections import Counter
+from pathlib import Path
+
+from apex import recording
+from apex.batch import print_failures, run_cases, write_csv
+from apex.evaluation import AT_LEAST
+from apex.loop import DRIVERS
+from apex.plot import save_plot
+from apex.sensors import SENSORS
+from apex.world3d import launch, scenarios
+
+TABLE = (("min gap", "min_gap_m", min), ("min TTC", "min_time_to_collision_s", min),
+         ("braking", "max_braking_mps2", max), ("caused", "braking_caused_mps2", max),
+         ("cornering", "max_lateral_acceleration_mps2", max),
+         ("speed", "average_speed_mps", min))
+
+
+def add_commands(commands, results: Path, first_seed: int) -> None:
+    command = commands.add_parser("drive3d", help="drive in the 3D simulator MetaDrive")
+    command.add_argument("scenario", nargs="?", default="traffic",
+                         help=f"one of: {', '.join(scenarios.names())}")
+    command.add_argument("--seed", type=int, default=0, help="which random road and traffic")
+    command.add_argument("--window", action="store_true", help="watch it live in 3D")
+    _add_options(command)
+    command.set_defaults(action=lambda args: _drive(args, results))
+
+    command = commands.add_parser("evaluate3d", help="test the driver on many 3D roads")
+    command.add_argument("scenario", nargs="*", help="which scenarios (default: all)")
+    command.add_argument("--seeds", type=int, default=20, help="random roads per scenario")
+    command.add_argument("--first-seed", type=int, default=first_seed)
+    command.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    _add_options(command)
+    command.set_defaults(action=lambda args: _evaluate(args, results))
+
+
+def _add_options(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--driver", choices=DRIVERS, default="traffic")
+    command.add_argument("--sensors", choices=SENSORS, default="normal")
+    command.add_argument("--raw", action="store_true",
+                         help="skip tracking: give the driver unprocessed readings")
+
+
+def _drive(args, results: Path) -> int:
+    scenario = scenarios.load(args.scenario)
+    launch.python()  # complain before anything starts if MetaDrive is missing
+    print(f"=== APEX 3D: {scenario.name}, seed {args.seed}, driver {args.driver}, "
+          f"{args.sensors} sensors{' without tracking' if args.raw else ''} ===")
+    print("Starting MetaDrive. This takes a few seconds...", flush=True)
+    run = launch.execute(scenario, args.seed, args.driver, args.sensors, not args.raw, args.window)
+    folder = launch.save(run, results)
+    save_plot(run, folder / "plot.png")
+    recording.save(run, folder)
+    print(f"[{'PASS' if run.checks['completed'] else 'FAIL'}] outcome: {run.outcome} after "
+          f"{run.metrics['duration_s']:.1f} s")
+    for name, limit in run.limits.items():
+        bound = "at least" if name in AT_LEAST else "at most"
+        print(f"[{'PASS' if run.checks[name] else 'FAIL'}] {name:<32}"
+              f"{run.metrics[name]:>7.2f}  ({bound} {limit:g})")
+    drawn = f", drawn by {run.graphics}" if run.graphics else ""
+    print(f"Loop time: {run.loop_ms_p95:.1f} ms for 95% of steps (budget 50 ms){drawn}")
+    print(f"Saved to {folder.relative_to(results.parent)}")
+    print(f"=== RESULT: {'PASS' if run.passed else 'FAIL'} ===")
+    return 0 if run.passed else 1
+
+
+def _evaluate(args, results: Path) -> int:
+    names = args.scenario or scenarios.names()
+    seeds = range(args.first_seed, args.first_seed + args.seeds)
+    launch.python()
+    sensing = f"{args.sensors}{'-raw' if args.raw else ''}"
+    print(f"=== APEX 3D EVALUATION: driver {args.driver}, {sensing} sensors, "
+          f"seeds {seeds[0]}-{seeds[-1]} ===")
+    print("Each number is the worst result over all seeds. '-' means it does not apply.")
+    print(f"{'scenario':<12}{'passed':>8}{'crashes':>9}{'off road':>10}"
+          + "".join(f"{title:>11}" for title, _, _ in TABLE))
+    print(f"{'':<39}{'m':>11}{'s':>11}{'m/s2':>11}{'m/s2':>11}{'m/s2':>11}{'m/s':>11}")
+    cases = [(scenarios.load(name), seed, args.driver, args.sensors, not args.raw)
+             for name in names for seed in seeds]
+    records = run_cases(launch.execute_case, cases, args.workers, len(seeds), _print_row)
+    write_csv(records, results / f"world3d_{args.driver}_{sensing}.csv")
+    failed = print_failures(records, lambda r: (
+        f"drive3d {r['scenario']} --seed {r['seed']} --driver {r['driver']} "
+        f"--sensors {r['sensors']}{'' if r['tracking'] else ' --raw'}"))
+    print(f"=== RESULT: {len(records) - failed} of {len(records)} drives passed ===")
+    return 0 if not failed else 1
+
+
+def _print_row(records: list[dict]) -> None:
+    outcomes = Counter(record["outcome"] for record in records)
+    cells = []
+    for _, metric, worst in TABLE:
+        values = [record[metric] for record in records if metric in record]
+        cells.append(f"{worst(values):>11.2f}" if values else f"{'-':>11}")
+    passed = f"{sum(record['passed'] for record in records)}/{len(records)}"
+    print(f"{records[0]['scenario']:<12}{passed:>8}{outcomes['collision']:>9}"
+          f"{outcomes['left the road']:>10}" + "".join(cells), flush=True)

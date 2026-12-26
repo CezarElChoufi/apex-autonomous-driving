@@ -56,7 +56,7 @@ async function startRun(settings) {
 // --- Drive ---------------------------------------------------------------------------------
 
 const chosen = { kind: "junction", scenario: "roundabout", driver: "careful", sensors: "normal",
-                 seed: 0 };
+                 seed: 0, window: false };
 
 function driveForm() {
   const kind = element("select", {}, options(kinds, chosen.kind));
@@ -65,11 +65,15 @@ function driveForm() {
   const seed = element("input", { type: "number", min: 0, max: 1000000, value: chosen.seed,
                                   required: true });
   const start = element("button", { class: "main" }, "Start the run");
+  const live = element("input", { type: "checkbox", checked: chosen.window });
+  const liveRow = element("label", { class: "tick" }, live, element("span", {},
+    "Watch it live in a 3D window. It opens on this computer and runs at normal speed."));
   const describe = () => {
     about.textContent = labelOf(kindOf(kind.value).scenarios, scenario.value);
   };
   const fill = () => {
-    const { scenarios, drivers, sensors: qualities } = kindOf(kind.value);
+    const { scenarios, drivers, sensors: qualities, window: canWatch } = kindOf(kind.value);
+    liveRow.hidden = !canWatch;
     scenario.replaceChildren(...options(
       scenarios.map(({ id }) => ({ id, label: title(id) })), chosen.scenario));
     driver.replaceChildren(...options(drivers, chosen.driver));
@@ -82,8 +86,9 @@ function driveForm() {
   return element("form", { class: "panel", onsubmit: (event) => {
     event.preventDefault();
     Object.assign(chosen, { kind: kind.value, scenario: scenario.value, driver: driver.value,
-                            sensors: sensors.value, seed: Number(seed.value) });
-    busy(start, "Computing the run…", async () => {
+                            sensors: sensors.value, seed: Number(seed.value),
+                            window: live.checked && !liveRow.hidden });
+    busy(start, chosen.window ? "Driving in the 3D window…" : "Computing the run…", async () => {
       const id = await startRun(chosen);
       if (location.hash === `#/run/${id}`) await route(); // the same run again
       else location.hash = `#/run/${id}`;
@@ -101,13 +106,13 @@ function driveForm() {
       } }, "Surprise me")),
       element("span", { class: "hint" }, "Decides the traffic and the starting position. The "
         + "same seed always gives the same run.")),
-    start);
+    liveRow, start);
 }
 
 async function drivePage(id) {
   const [summary, playback] = id
     ? await Promise.all([call(`runs/${id}`), call(`runs/${id}/playback`)]) : [];
-  if (summary) for (const name of Object.keys(chosen)) chosen[name] = summary[name];
+  if (summary) for (const name in chosen) if (name in summary) chosen[name] = summary[name];
   return element("div", { class: "split" }, driveForm(), element("div", { class: "stack" },
     summary ? runView(summary, playback) : element("div", { class: "panel empty" },
       element("p", {}, "Choose a scenario and start a run. You can then watch it from above, "

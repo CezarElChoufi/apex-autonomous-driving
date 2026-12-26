@@ -23,6 +23,7 @@ from apex.parking import evaluation as parking_limits
 from apex.parking.simulation import Attempt
 from apex.road import RoadPath
 from apex.runner import Run
+from apex.world3d.launch import Run3D
 
 # What each metric is called on screen, its unit, a factor to convert it, and the decimals.
 METRICS = {
@@ -55,8 +56,8 @@ METRICS = {
 }
 
 
-def save(result: Run | Passage | Attempt, folder: Path) -> None:
-    make = {Run: _road, Passage: _junction, Attempt: _parking}[type(result)]
+def save(result: Run | Run3D | Passage | Attempt, folder: Path) -> None:
+    make = {Run: _road, Run3D: _road, Passage: _junction, Attempt: _parking}[type(result)]
     summary, playback = make(result)
     summary["id"] = folder.name
     summary["created"] = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -159,9 +160,11 @@ def _road(run: Run) -> tuple[dict, dict]:
     graphs += [_steering(rows), _acceleration(rows)]
     others, seen = ([_places((c.id, c.x, c.y, c.heading) for c in cars) for cars in log]
                     for log in (run.traffic, run.seen))
-    return (_summary(run, "road", "run", measures, sensors),
-            _playback(rows, _road_scene(run), others, seen, graphs, metres=150.0,
-                      size=(CAR_LENGTH, CAR_WIDTH), follow=True))
+    in_3d = isinstance(run, Run3D)
+    return (_summary(run, *(("world3d", "drive3d") if in_3d else ("road", "run")), measures,
+                     sensors),
+            _playback(rows, run.scene if in_3d else _road_scene(run), others, seen, graphs,
+                      metres=150.0, size=(CAR_LENGTH, CAR_WIDTH), follow=True))
 
 
 def _road_scene(run: Run) -> dict:

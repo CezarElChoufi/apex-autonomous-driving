@@ -13,6 +13,8 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from itertools import count
 
+from apex.window import WindowClosed
+
 REMEMBERED = 50  # finished jobs
 
 
@@ -72,6 +74,8 @@ class Jobs:
             with self.lock:
                 self.pools.pop(pool, None)  # the next job gets a fresh one
             job.error, job.status = "The simulation process stopped unexpectedly.", "failed"
+        except WindowClosed:
+            job.error, job.status = "The window was closed before the end.", "failed"
         except Exception as error:  # whatever went wrong belongs on the page, not in a thread
             traceback.print_exc()
             self._cancel_waiting(job)

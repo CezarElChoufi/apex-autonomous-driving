@@ -21,9 +21,11 @@ from apex.plot import save_plot
 from apex.scenario import load_scenario, scenario_names
 from apex.sensors import SENSORS
 from apex.window import Window, WindowClosed
+from apex.world3d import cli as world3d
+from apex.world3d import scenarios as worlds
 
 FIRST_HELD_OUT_SEED = 100  # seeds 0-9 are for tuning; judge the result on others
-FIRST_UNSEEN_SEED = 200  # for parking and junctions, where some up to 119 were looked at too
+FIRST_UNSEEN_SEED = 200  # for the rest, where some up to 119 were looked at too
 
 LONGEST_LOG = 25  # lines of the driver's reasoning to print
 
@@ -55,6 +57,9 @@ def command_list(args) -> int:
     print("Junctions (python -m apex junction <name>):")
     for name in roads.names():
         print(f"  {name:<15} {roads.load(name).description}")
+    print("3D world (python -m apex drive3d <name>):")
+    for name in worlds.names():
+        print(f"  {name:<15} {worlds.load(name).description}")
     print("Parking (python -m apex park <name>):")
     for name in lots.names():
         print(f"  {name:<15} {lots.load(name).description}")
@@ -243,6 +248,7 @@ def main() -> int:
 
     junction.add_commands(commands, RESULTS, FIRST_UNSEEN_SEED)
     parking.add_commands(commands, RESULTS, FIRST_UNSEEN_SEED)
+    world3d.add_commands(commands, RESULTS, FIRST_UNSEEN_SEED)
 
     command = commands.add_parser("vision", help="find cars in real recorded footage")
     command.add_argument("drive", nargs="?", default="dev",

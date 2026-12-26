@@ -28,7 +28,7 @@ MOST_RUNS = 3000  # in one evaluation
 # Some Windows computers are set up to call .js files plain text, and browsers refuse those.
 mimetypes.add_type("text/javascript", ".js")
 
-Name = Field(pattern=r"^[a-z_-]{1,40}$")
+Name = Field(pattern=r"^[a-z0-9_-]{1,40}$")
 Seed = Field(ge=0, le=1_000_000)
 
 
@@ -38,6 +38,7 @@ class RunRequest(BaseModel):
     driver: str = Name
     sensors: str = Name
     seed: int = Seed
+    window: bool = False  # show it live as well, where that is possible
 
 
 class EvaluationRequest(BaseModel):
@@ -80,8 +81,9 @@ def create_app(jobs: Jobs | None = None) -> FastAPI:
     def start_run(request: RunRequest) -> dict:
         case = (request.scenario, request.seed, request.driver, request.sensors)
         catalogue.find(request.kind).case(*case)  # complain now if something is wrong
-        return jobs.start(catalogue.run_and_save, [(runner.RESULTS, request.kind, *case)],
-                          finish=lambda results: results[0]).describe()
+        return jobs.start(
+            catalogue.run_and_save, [(runner.RESULTS, request.kind, *case, request.window)],
+            finish=lambda results: results[0]).describe()
 
     @app.post("/api/evaluations", status_code=202)
     def start_evaluation(request: EvaluationRequest) -> dict:

@@ -7,6 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pytest
 
+from apex.actuators import Actuators
 from apex import __main__ as cli
 from apex.interfaces import STEP, Command
 from apex.kinematics import KinematicCar
@@ -19,7 +20,6 @@ from apex.parking.driving import ParkingDriver, PathFollower, ProximityGuard
 from apex.parking.evaluation import evaluate
 from apex.parking.planner import HybridAStar, Path, plan_directly
 from apex.parking.simulation import attempt_case
-from apex.simulator import Actuators
 from apex.window import WindowClosed
 
 STEERING_STEP = Actuators.STEERING_RATE * STEP

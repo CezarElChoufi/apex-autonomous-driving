@@ -14,6 +14,8 @@ from apex.parking import display as parking_display
 from apex.parking import lot as lots
 from apex.parking import simulation as parking
 from apex.scenario import load_scenario, scenario_names
+from apex.world3d import launch
+from apex.world3d import scenarios as worlds
 
 SENSORS = {
     "normal": "Normal: realistic noise and delay",
@@ -33,6 +35,9 @@ class Kind:
     summarise: Callable  # (case) -> only its summary, for evaluations
     save: Callable  # (result, results folder) -> the folder of this run
     plot: Callable
+    tracking: bool = False  # whether tracking can be switched off, with "-raw" sensors
+    needs: Callable = lambda: None  # raises an error if something is not installed
+    has_window: bool = False  # whether `run` can show it live, given window=True
 
     def case(self, scenario: str, seed: int, driver: str, sensors: str) -> tuple:
         """Check the choices and return what `run` and `summarise` take."""
@@ -40,23 +45,29 @@ class Kind:
             raise ValueError(f"Unknown driver {driver!r}")
         if sensors not in self.sensors:
             raise ValueError(f"Unknown sensors {sensors!r}")
+        self.needs()
         loaded = self.load(scenario)
-        if self is not KINDS["road"]:
+        if not self.tracking:
             return loaded, seed, driver, sensors
         return loaded, seed, driver, sensors.removesuffix("-raw"), not sensors.endswith("-raw")
 
 
+ROAD_DRIVERS = {
+    "traffic": "Ours: follows, changes lanes and merges",
+    "follower": "Ours, but never changes lanes",
+    "baseline": "Early version: does not see other cars",
+    "none": "Nobody: no steering and no braking",
+}
+ROAD_SENSORS = SENSORS | {
+    "normal-raw": "Normal, but without our tracking",
+    "poor-raw": "Poor, and without our tracking",
+}
 KINDS = {
     "road": Kind(
-        "Road and motorway", scenario_names, load_scenario,
-        {"traffic": "Ours: follows, changes lanes and merges",
-         "follower": "Ours, but never changes lanes",
-         "baseline": "Early version: does not see other cars",
-         "none": "Nobody: no steering and no braking"},
-        SENSORS | {"normal-raw": "Normal, but without our tracking",
-                   "poor-raw": "Poor, and without our tracking"},
+        "Road and motorway", scenario_names, load_scenario, ROAD_DRIVERS, ROAD_SENSORS,
         lambda case: runner.execute(*case), runner.execute_case,
-        lambda run, results: runner.save(run, results / runner.folder_name(run)), plot.save_plot),
+        lambda run, results: runner.save(run, results / runner.folder_name(run)), plot.save_plot,
+        tracking=True),
     "junction": Kind(
         "Junctions and roundabouts", roads.names, roads.load,
         {"careful": "Ours: looks for a safe gap",
@@ -70,6 +81,10 @@ KINDS = {
          "direct": "Shortest way in, ignoring the other cars"},
         SENSORS, lambda case: parking.attempt(*case), parking.attempt_case,
         parking.save, parking_display.save_plot),
+    "world3d": Kind(
+        "3D world (MetaDrive)", worlds.names, worlds.load, ROAD_DRIVERS, ROAD_SENSORS,
+        lambda case, window=False: launch.execute(*case, window), launch.execute_case,
+        launch.save, plot.save_plot, tracking=True, needs=launch.python, has_window=True),
 }
 
 
@@ -79,7 +94,7 @@ def describe() -> list[dict]:
         return [{"id": id, "label": label} for id, label in choices.items()]
 
     return [{"id": id, "label": kind.label, "drivers": options(kind.drivers),
-             "sensors": options(kind.sensors),
+             "sensors": options(kind.sensors), "window": kind.has_window,
              "scenarios": options({name: kind.load(name).description for name in kind.names()})}
             for id, kind in KINDS.items()]
 
@@ -93,10 +108,11 @@ def find(kind: str) -> Kind:
 # These run in other processes, so they take and return only simple things.
 
 def run_and_save(results: Path, kind: str, scenario: str, seed: int, driver: str,
-                 sensors: str) -> str:
+                 sensors: str, window: bool = False) -> str:
     """Do one run, save everything about it, and return the name of its folder."""
     entry = KINDS[kind]
-    result = entry.run(entry.case(scenario, seed, driver, sensors))
+    case = entry.case(scenario, seed, driver, sensors)
+    result = entry.run(case, window=True) if window and entry.has_window else entry.run(case)
     folder: Path = entry.save(result, results)
     entry.plot(result, folder / "plot.png")
     recording.save(result, folder)

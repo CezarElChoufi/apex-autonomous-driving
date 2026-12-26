@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path as FilePath
 
+from apex.actuators import Actuators
 from apex.interfaces import STEP
 from apex.kinematics import KinematicCar
 from apex.localisation import Localisation, PoseSensors
@@ -18,7 +19,6 @@ from apex.parking.driving import ParkingDriver
 from apex.parking.evaluation import evaluate
 from apex.parking.lot import Lot, ParkingScenario
 from apex.parking.planner import Path
-from apex.simulator import Actuators
 
 DRIVERS = {
     "planner": True,  # ours: plans around obstacles

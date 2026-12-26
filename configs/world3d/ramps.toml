@@ -1,0 +1,10 @@
+description = "Main road with an on-ramp and an off-ramp, where cars join and leave"
+blocks = "SrSRS"
+traffic = 0.20         # share of the places, 15 m apart, with a car
+traffic_speed = [7.0, 12.0]
+target_speed = 16.7    # m/s, 60 km/h
+time_limit = 150.0
+start_speed = [5.0, 10.0]
+
+[limits]
+max_braking_mps2 = 5.0  # as for random traffic in the 2D world

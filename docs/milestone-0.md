@@ -30,3 +30,4 @@ Memory use stayed near 105 MB.
 - **CARLA waits until Milestone 6.** The MX350's 2 GB is far below the 8 GB CARLA
   recommends, and nothing before Milestone 6 needs it. CARLA has not been tried on
   this laptop.
+  Later decision: [Milestone 6](milestone-6.md) uses MetaDrive instead.

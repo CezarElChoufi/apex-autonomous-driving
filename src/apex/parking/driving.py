@@ -7,10 +7,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from apex.actuators import Actuators
 from apex.interfaces import STEP, Command
 from apex.car import CENTRE_AHEAD, WHEELBASE, Pose, Rectangle, wrap
 from apex.parking.planner import HybridAStar, Path, plan_directly
-from apex.simulator import Actuators
 
 
 @dataclass(frozen=True)

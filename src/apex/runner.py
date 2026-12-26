@@ -6,36 +6,24 @@ import csv
 import hashlib
 import io
 import json
-import math
 import platform
 import re
 import subprocess
-import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 
-from apex.driver import BaselineDriver, NoDriver
-from apex.evaluation import PerceptionScore, evaluate
-from apex.interfaces import STEP, DetectedVehicle, TrafficState, VehicleState
-from apex.perception import Perception, RawPerception
-from apex.planner import TrafficDriver, make_follower
+from apex.evaluation import evaluate
+from apex.interfaces import STEP, TrafficState
+from apex.loop import DRIVERS, Drive, drive
 from apex.scenario import Scenario
-from apex.sensors import SENSORS, SensorSuite, visible
 from apex.simulator import HighwaySimulator
 
 PROJECT = Path(__file__).resolve().parents[2]
 RESULTS = PROJECT / "results"
 DATA = PROJECT / "data"
-
-DRIVERS = {
-    "traffic": TrafficDriver,  # the current driver
-    "follower": make_follower,  # the same, but it never changes lanes
-    "baseline": BaselineDriver,  # Milestone 1: does not see other cars
-    "none": NoDriver,
-}
 
 
 @dataclass(frozen=True)
@@ -59,65 +47,34 @@ class Run:
     def passed(self) -> bool:
         return all(self.checks.values())
 
+    @property
+    def simulator(self) -> str:
+        return f"highway-env {version('highway-env')}"
+
 
 def execute(scenario: Scenario, seed: int, driver_name: str = "traffic",
             sensors: str = "normal", tracking: bool = True, window=None) -> Run:
     """Drive the scenario once: sense, decide, record, act, repeat."""
-    simulator = HighwaySimulator()
-    truth = simulator.reset(scenario, seed)
-    driver = DRIVERS[driver_name](simulator.wheelbase)
-    quality = SENSORS[sensors]
-    if quality:
-        suite = SensorSuite(quality, seed)
-        perception = (Perception if tracking else RawPerception)(quality, simulator.wheelbase)
-    score = PerceptionScore()
-    rows, traffic, seen, loop_ms = [], [], [], []
-    while True:
-        started = time.perf_counter()
-        observation, state = truth, simulator.state
-        if quality:
-            frame, motion = suite.measure(truth, state)
-            observation = perception.update(frame, motion, truth.target_speed)
-        decision = driver.decide(observation)
-        rows.append(asdict(state) | {
-            "commanded_acceleration": decision.command.acceleration,
-            "commanded_steering": decision.command.steering,
-            "chosen_speed": decision.chosen_speed,
-            "reason": decision.reason,
-            "seen_gap": decision.seen_gap,
-        })
-        traffic.append(simulator.traffic)
-        if quality:
-            seen.append(tuple(_on_the_road(car, state) for car in observation.vehicles))
-            score.add(truth.vehicles, visible(truth.vehicles), observation.vehicles)
-        else:
-            seen.append(())
-        if simulator.outcome:
-            break
-        truth = simulator.step(decision.command)
-        loop_ms.append((time.perf_counter() - started) * 1000)
-        if window:
-            window.show(rows[-1], traffic[-1], seen[-1])
+    return score(drive(HighwaySimulator(), scenario, seed, driver_name, sensors, tracking, window),
+                 scenario, seed, driver_name, sensors, tracking)
 
-    outcome = simulator.outcome
+
+def score(result: Drive, scenario, seed: int, driver_name: str, sensors: str, tracking: bool,
+          kind: type = Run, **more) -> Run:
+    """Judge a finished drive and put everything about it together."""
     metrics, checks, limits = evaluate(
-        columns(rows), outcome, scenario.target_speed, scenario.limits)
-    return Run(scenario, seed, driver_name, sensors, tracking, outcome, rows, metrics, checks,
-               limits, score.metrics(), traffic, seen, float(np.percentile(loop_ms, 95)))
-
-
-def _on_the_road(car: DetectedVehicle, own: VehicleState) -> TrafficState:
-    """Convert a position relative to our car into a position on the map, for display."""
-    cos, sin = math.cos(own.heading), math.sin(own.heading)
-    return TrafficState(car.id, own.x + cos * car.x - sin * car.y,
-                        own.y + sin * car.x + cos * car.y,
-                        own.heading + math.atan2(car.vy, max(car.vx, 1.0)),
-                        math.hypot(car.vx, car.vy))
+        columns(result.rows), result.outcome, scenario.target_speed, scenario.limits)
+    return kind(scenario, seed, driver_name, sensors, tracking, result.outcome, result.rows,
+                metrics, checks, limits, result.perception, result.traffic, result.seen,
+                result.loop_ms_p95, **more)
 
 
 def execute_case(case: tuple) -> dict:
     """Run one case and return only its summary. Used to spread cases over processes."""
-    run = execute(*case)
+    return summarise(execute(*case))
+
+
+def summarise(run: Run) -> dict:
     return {"scenario": run.scenario.name, "seed": run.seed, "driver": run.driver,
             "sensors": run.sensors, "tracking": run.tracking,
             "passed": run.passed, "outcome": run.outcome,
@@ -197,7 +154,7 @@ def save(run: Run, folder: Path | None = None) -> Path:
         "loop_ms_p95": run.loop_ms_p95,
         "code_version": _git_version(),
         "python": platform.python_version(),
-        "highway_env": version("highway-env"),
+        "simulator": run.simulator,
     }
     (folder / "run.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return folder
@@ -215,6 +172,9 @@ def load(folder: Path) -> Run:
     except FileNotFoundError as error:
         raise ValueError(f"{folder} is not a saved run ({Path(error.filename).name} is missing)"
                          ) from error
+    if "road" not in summary["scenario"]:
+        raise ValueError(f"{folder} cannot be replayed here. Watch it in the dashboard: "
+                         "python -m apex dashboard")
     return Run(Scenario.from_dict(summary["scenario"]), summary["seed"], summary["driver"],
                summary["sensors"], summary["tracking"], summary["outcome"], rows,
                summary["metrics"], summary["checks"], summary["limits"], summary["perception"],
