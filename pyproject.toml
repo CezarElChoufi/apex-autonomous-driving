@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Simulation-only autonomous driving research platform"
 requires-python = ">=3.13"
 dependencies = [
+    "fastapi",
     "gymnasium",
     "highway-env",
     "matplotlib",
@@ -15,13 +16,17 @@ dependencies = [
     "opencv-python-headless",
     "psutil",
     "pygame-ce",
+    "uvicorn",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["httpx2", "pytest"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"apex.dashboard" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -7,6 +7,7 @@ import os
 from collections import Counter
 from pathlib import Path
 
+from apex import recording
 from apex.batch import print_failures, run_cases, write_csv
 from apex.junction import roads
 from apex.junction.display import JunctionWindow, save_plot
@@ -57,6 +58,7 @@ def _drive(args, results: Path) -> int:
             window.close()
     folder = save(result, results)
     save_plot(result, folder / "plot.png")
+    recording.save(result, folder)
     print(f"[{'PASS' if result.checks['completed'] else 'FAIL'}] outcome: {result.outcome} after "
           f"{result.metrics['duration_s']:.1f} s, of which {result.metrics['waiting_s']:.1f} s "
           "waiting")

@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from apex import recorded
+from apex import recorded, recording
 from apex.batch import print_failures, run_cases, write_csv
 from apex.evaluation import AT_LEAST, SEEN_AT_LEAST, SEEN_AT_MOST
 from apex.junction import cli as junction
@@ -73,6 +73,7 @@ def command_run(args) -> int:
             window.close()
     folder = save(run)
     save_plot(run, folder / "plot.png")
+    recording.save(run, folder)
     print("What the driver did:")
     events = timeline(run)
     for time, event in events if len(events) <= LONGEST_LOG else events[:LONGEST_LOG]:
@@ -170,6 +171,11 @@ def command_vision(args) -> int:
     return 0 if all(checks.values()) else 1
 
 
+def command_dashboard(args) -> int:
+    from apex.dashboard.server import serve  # the other commands start faster without it
+    return serve(args.port, not args.no_browser)
+
+
 def describe_sensing(args) -> str:
     return f"{args.sensors} sensors{' without tracking' if args.raw else ''}"
 
@@ -243,6 +249,11 @@ def main() -> int:
                          help="dev (default), test1, test2 or test3")
     command.add_argument("--video", action="store_true", help="also save an annotated video")
     command.set_defaults(action=command_vision)
+
+    command = commands.add_parser("dashboard", help="run, watch and compare in the browser")
+    command.add_argument("--port", type=positive, default=8000)
+    command.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    command.set_defaults(action=command_dashboard)
 
     args = parser.parse_args()
     try:

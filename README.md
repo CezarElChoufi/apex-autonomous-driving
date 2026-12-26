@@ -7,6 +7,8 @@ against fixed limits, and repeats to the millimetre for the same random seed.
 This is a student research project. It never controls a real vehicle and is not
 road-certified.
 
+![The dashboard: two drivers in the same traffic](docs/images/dashboard.png)
+
 ## Status
 
 | Milestone | State |
@@ -18,7 +20,8 @@ road-certified.
 | 3b. Computer vision on real footage | Done: [results](docs/milestone-3b.md) |
 | 4a. Automatic parking | Done: [how it works](docs/milestone-4a.md) |
 | 4b. Junctions and roundabouts | Built and tested: [how it works](docs/milestone-4b.md) |
-| 5. Dashboard in the browser | Next |
+| 5. Dashboard in the browser | Built and tested: [how it works](docs/milestone-5.md) |
+| 6. The same driver in CARLA, a 3D simulator | Next |
 
 With simulated noisy sensors, the driver passes 200 of 200 held-out runs in ten
 scenarios. Without our tracking software, the same driver passes 150 and has 3
@@ -49,6 +52,14 @@ python -m pip install -r requirements.txt
 
 ## Use
 
+The easiest way is the dashboard. It opens in the browser and needs no commands:
+
+```powershell
+python -m apex dashboard
+```
+
+Everything also works from the terminal:
+
 ```powershell
 python -m apex list                                  # the scenarios
 python -m apex run merge --window                    # drive one and watch
@@ -67,7 +78,8 @@ python -m apex vision --video                        # find cars in the real foo
 In the window, our car is yellow, other cars are blue, and orange outlines show where our
 car believes they are.
 
-Each run saves its telemetry, a summary and a plot in `results/`. Options for comparison:
+Each run saves its telemetry, a summary, a plot and a recording for the dashboard in
+`results/`. Options for comparison:
 
 | Option | Choices |
 |---|---|
@@ -83,6 +95,8 @@ Each run saves its telemetry, a summary and a plot in `results/`. Options for co
 | `src/apex/planner.py` | Our traffic-aware driver: lanes, gaps and the safety layer |
 | `src/apex/parking/` | Automatic parking: planner, control, safety layer and tests |
 | `src/apex/junction/` | Junctions: conflict zones, judging gaps, the other cars and tests |
+| `src/apex/dashboard/` | The local web page and its server |
+| `src/apex/recording.py` | One format for every kind of run, for the dashboard |
 | `src/apex/perception.py` | Our tracking: from noisy readings to a stable picture |
 | `src/apex/vision.py`, `recorded.py` | Finding cars in real footage and checking against radar |
 | `src/apex/world.py` | Sorts the tracked cars into lanes |
@@ -98,9 +112,10 @@ Each run saves its telemetry, a summary and a plot in `results/`. Options for co
 ## Components and dependencies
 
 The driver, tracking, virtual sensors, controllers, actuator model, traffic cars,
-scenarios, evaluation and telemetry are included in this repository. The traffic cars use the published Intelligent Driver Model to keep their
+scenarios, evaluation, telemetry and dashboard are included in this repository. The traffic cars use the published Intelligent Driver Model to keep their
 distance. Lane shapes, basic vehicle motion, collision detection and road drawing come from
 [HighwayEnv](https://highway-env.farama.org/). Its built-in driving policies are not used.
+The dashboard's server uses [FastAPI](https://fastapi.tiangolo.com/).
 The neural network that finds cars in images is the pretrained YOLOX-S; the real footage is
 from comma.ai. Neither is included here:
 [sources and licences](docs/milestone-3b.md#sources-and-licences).

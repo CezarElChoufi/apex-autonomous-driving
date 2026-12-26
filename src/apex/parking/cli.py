@@ -7,6 +7,7 @@ import os
 from collections import Counter
 from pathlib import Path
 
+from apex import recording
 from apex.batch import print_failures, run_cases, write_csv
 from apex.parking import lot as lots
 from apex.parking.display import ParkingWindow, save_plot
@@ -54,6 +55,7 @@ def _park(args, results: Path) -> int:
             window.close()
     folder = save(result, results)
     save_plot(result, folder / "plot.png")
+    recording.save(result, folder)
     print(f"[{'PASS' if result.checks['parked'] else 'FAIL'}] outcome: {result.outcome} after "
           f"{result.metrics['duration_s']:.1f} s, planning took {result.planning_seconds:.1f} s")
     for name, limit in (AT_MOST | AT_LEAST).items():
