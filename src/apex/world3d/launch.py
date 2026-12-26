@@ -84,6 +84,12 @@ def execute(scenario: World3DScenario, seed: int, driver_name: str = "traffic",
                         simulator=answer["simulator"])
 
 
+def what_decides() -> list[Path]:
+    """The files that decide how a drive goes: software, scenarios with limits, and network."""
+    return [*sorted((PROJECT / "src" / "apex").rglob("*.py")),
+            *sorted((PROJECT / "configs" / "world3d").glob("*.toml")), best_model()]
+
+
 def execute_case(case: tuple) -> dict:
     """Run one case and return only its summary."""
     return runner.summarise(execute(*case))

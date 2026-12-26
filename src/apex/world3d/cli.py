@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 from apex import recording
-from apex.batch import print_failures, run_cases, write_csv
+from apex.batch import Diary, print_failures, run_cases, run_with_diary, write_csv
 from apex.carfinder import best_model
 from apex.evaluation import AT_LEAST
 from apex.loop import DRIVERS
@@ -39,7 +39,7 @@ def add_commands(commands, results: Path, first_seed: int) -> None:
     command.add_argument("scenario", nargs="*", help="which scenarios (default: all)")
     command.add_argument("--seeds", type=int, default=20, help="random roads per scenario")
     command.add_argument("--first-seed", type=int, default=first_seed)
-    command.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    command.add_argument("--workers", type=int, help="drives at the same time")
     _add_options(command)
     command.set_defaults(action=lambda args: _evaluate(args, results))
 
@@ -47,7 +47,7 @@ def add_commands(commands, results: Path, first_seed: int) -> None:
 def _add_options(command: argparse.ArgumentParser) -> None:
     command.add_argument("--driver", choices=DRIVERS, default="traffic")
     command.add_argument("--sensors", choices=(*SENSORS, "camera"), default="normal",
-                         help="'camera' sees everything ahead through our own network")
+                         help="'camera' sees the cars ahead through our own network")
     command.add_argument("--raw", action="store_true",
                          help="skip tracking: give the driver unprocessed readings")
 
@@ -92,13 +92,26 @@ def _evaluate(args, results: Path) -> int:
     sensing = f"{args.sensors}{'-raw' if args.raw else ''}"
     print(f"=== APEX 3D EVALUATION: driver {args.driver}, {sensing} sensors, "
           f"seeds {seeds[0]}-{seeds[-1]} ===")
+    cases = {f"{name} {seed}": (scenarios.load(name), seed, args.driver, args.sensors, not args.raw)
+             for name in names for seed in seeds}
+    records = None
+    if args.sensors == "camera":
+        # Every drive needs the graphics card and much memory, so one at a time.
+        print(f"Seeing with our network models/{best_model().name}. You can stop with Ctrl+C and "
+              "start the same command again later: it continues.", flush=True)
+        records = run_with_diary(launch.execute_case, cases, args.workers or 1, Diary(
+            results / f"world3d_{args.driver}_{sensing}.jsonl", launch.what_decides()))
     print("Each number is the worst result over all seeds. '-' means it does not apply.")
     print(f"{'scenario':<12}{'passed':>8}{'crashes':>9}{'off road':>10}"
           + "".join(f"{title:>11}" for title, _, _ in TABLE))
     print(f"{'':<39}{'m':>11}{'s':>11}{'m/s2':>11}{'m/s2':>11}{'m/s2':>11}{'m/s':>11}")
-    cases = [(scenarios.load(name), seed, args.driver, args.sensors, not args.raw)
-             for name in names for seed in seeds]
-    records = run_cases(launch.execute_case, cases, args.workers, len(seeds), _print_row)
+    if records:
+        for start in range(0, len(records), len(seeds)):
+            _print_row(records[start:start + len(seeds)])
+    else:
+        workers = args.workers or max(1, (os.cpu_count() or 2) // 2)
+        records = run_cases(launch.execute_case, list(cases.values()), workers, len(seeds),
+                            _print_row)
     write_csv(records, results / f"world3d_{args.driver}_{sensing}.csv")
     failed = print_failures(records, lambda r: (
         f"drive3d {r['scenario']} --seed {r['seed']} --driver {r['driver']} "

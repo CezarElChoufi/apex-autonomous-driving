@@ -101,4 +101,5 @@ python -m apex train-camera                            # a few hours
 python -m apex test-camera --compare                   # against YOLOX-S
 python -m apex drive3d traffic --sensors camera --window
 python -m apex drive3d traffic --sensors camera --video
+python -m apex evaluate3d --first-seed 300 --sensors camera   # the final test; can be interrupted
 ```

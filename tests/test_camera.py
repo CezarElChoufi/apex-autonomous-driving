@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from apex import runner
+from apex.batch import Diary, run_with_diary
 from apex.carfinder import (ANSWERS, FORWARDS, HEIGHT, INCLUDED, WIDTH, CarFinder, FoundCar,
                             annotate)
 from apex.learning import exam
@@ -133,6 +134,41 @@ def test_the_car_drives_by_camera():
     assert abs(data["lateral_error"][-1]) < 0.3 and data["speed"][-1] > 5.0
     ahead = [len(cars) for cars in run.seen[40:]]
     assert max(ahead) >= 1  # it knows about other cars
+
+
+def _fake_drive(case: tuple) -> dict:
+    name, file = case
+    with open(file, "a") as log:
+        log.write(name)
+    if name == "c" and open(file).read() == "abc":
+        raise RuntimeError("the computer went to sleep")
+    return {"passed": name != "b", "name": name, "gap": float("inf"), "speed": 0.1 + 0.2}
+
+
+def test_a_long_evaluation_continues_after_a_break(tmp_path):
+    log, software = tmp_path / "log.txt", tmp_path / "software.py"
+    software.write_text("version 1")
+    cases = {name: (name, str(log)) for name in "abcd"}
+
+    def evaluate() -> list[dict]:
+        diary = Diary(tmp_path / "diary.jsonl", [software])
+        return run_with_diary(_fake_drive, cases, 1, diary)
+
+    with pytest.raises(RuntimeError):
+        evaluate()
+    with (tmp_path / "diary.jsonl").open("a") as file:
+        file.write('\n{"version": "half a li')
+    log.write_text("")
+    records = evaluate()
+    assert log.read_text() == "cd"  # a and b were not driven again, although b had failed
+    assert [r["name"] for r in records] == list("abcd")
+    assert [r["passed"] for r in records] == [True, False, True, True]
+    assert records[0] == _fake_drive(("a", str(tmp_path / "other")))
+
+    software.write_text("version 2")
+    log.write_text("again: ")
+    evaluate()
+    assert log.read_text() == "again: abcd"  # results of other software do not count
 
 
 INSIDE_METADRIVE = """
