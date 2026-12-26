@@ -26,6 +26,11 @@ gives way crashes in 22 of the 140 junction runs. One that ignores parked cars h
 in all 100 parking attempts. Without our tracking software, the motorway driver passes 150
 of 200 and crashes 3 times.
 
+**Newest part: [driving by camera](docs/milestone-6b.md).** In the 3D world the car can see the
+cars ahead with its own camera and a small neural network trained in this project. On roads it
+was not trained on, the network finds 91% of the cars 30-50 m away, against 39% for the
+ready-made YOLOX-S. The final test of the whole car, on 80 new drives, is still to come.
+
 **What does not work well:** in the 3D world, the car takes very tight bends slightly too fast
 for comfort, which is why 17 drives did not pass. At busy roundabouts it sometimes waits too
 long. On [real camera footage](docs/milestone-3b.md), the detection meets its targets by day,
@@ -53,6 +58,7 @@ For the 3D world, install MetaDrive once in an environment of its own (about 1 G
 py -3.13 -m venv .venv-metadrive
 .\.venv-metadrive\Scripts\python.exe -m pip install -r requirements-metadrive.txt
 python -m apex drive3d traffic --window
+python -m apex drive3d traffic --sensors camera --window
 ```
 
 <details>
@@ -97,6 +103,7 @@ Each part has a page about how it works, its results, and what testing found:
 | Junctions and roundabouts | [Milestone 4b](docs/milestone-4b.md) |
 | Dashboard | [Milestone 5](docs/milestone-5.md) |
 | 3D world | [Milestone 6](docs/milestone-6.md) |
+| Driving by camera with our own neural network | [Milestone 6b](docs/milestone-6b.md) |
 
 | Folder | Content |
 |---|---|

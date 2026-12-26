@@ -5,8 +5,8 @@ Run it with MetaDrive's environment:
     .venv-metadrive\\Scripts\\python.exe scripts\\camera_check.py
 
 It measures three things: the time for one step with window, camera, network and driver; how
-fast training pictures can be made; and how many cars the first version of our network
-finds in pictures drawn by this graphics card.
+fast training pictures can be made; and how many cars our network finds in pictures drawn
+by this graphics card.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "src"))
 
-MODEL = PROJECT / "models" / "cars.onnx"
 PICTURE = PROJECT / "results" / "camera_check.png"
 SEED = 3003  # a road that the network was not trained on
 REAL_TIME, HALF_SPEED = 50.0, 100.0  # ms per step; set before the first test on the laptop
@@ -34,12 +33,12 @@ def drive_with_camera(steps: int) -> dict:
     import numpy as np
     from panda3d.core import loadPrcFileData
 
-    from apex.carfinder import CarFinder
+    from apex.carfinder import CarFinder, best_model
     from apex.loop import DRIVERS
     from apex.world3d.camera import CameraSimulator
     from apex.world3d.scenarios import load
     loadPrcFileData("", "sync-video 0")
-    simulator, finder = CameraSimulator(window=True), CarFinder(MODEL)
+    simulator, finder = CameraSimulator(window=True), CarFinder(best_model())
     observation = simulator.reset(load("busy"), SEED)
     driver = DRIVERS["traffic"](simulator.wheelbase)
     times, network, until = [], [], time.perf_counter() + LONGEST
@@ -63,11 +62,11 @@ def look_at_pictures(count: int) -> dict:
     import cv2
     import numpy as np
 
-    from apex.carfinder import CarFinder, annotate
+    from apex.carfinder import CarFinder, annotate, best_model
     from apex.loop import DRIVERS
     from apex.world3d.camera import CameraSimulator
     from apex.world3d.scenarios import load
-    simulator, finder = CameraSimulator(labels=True), CarFinder(MODEL)
+    simulator, finder = CameraSimulator(labels=True), CarFinder(best_model())
     observation = simulator.reset(load("busy"), SEED)
     driver = DRIVERS["traffic"](simulator.wheelbase)
     times, best, until = [], (-1, None), time.perf_counter() + LONGEST
@@ -136,7 +135,7 @@ def main() -> int:
     if look:
         print(f"One training picture with its labels: {look['ms']:.0f} ms, so 10,000 take "
               f"about {look['ms'] / 6:.0f} minutes")
-        print(f"First version of our network, on {look['pictures']} pictures of a new road:")
+        print(f"Our network, on {look['pictures']} pictures of a new road:")
         for near, far, found, there in look["seen"]:
             if there:
                 print(f"  cars {near}-{far} m away: found {found} of {there} ({found / there:.0%})")

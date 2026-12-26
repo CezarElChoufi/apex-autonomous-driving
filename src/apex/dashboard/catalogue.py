@@ -62,6 +62,7 @@ ROAD_SENSORS = SENSORS | {
     "normal-raw": "Normal, but without our tracking",
     "poor-raw": "Poor, and without our tracking",
 }
+CAMERA = {"camera": "Our own camera and network, for everything ahead"}
 KINDS = {
     "road": Kind(
         "Road and motorway", scenario_names, load_scenario, ROAD_DRIVERS, ROAD_SENSORS,
@@ -82,7 +83,7 @@ KINDS = {
         SENSORS, lambda case: parking.attempt(*case), parking.attempt_case,
         parking.save, parking_display.save_plot),
     "world3d": Kind(
-        "3D world (MetaDrive)", worlds.names, worlds.load, ROAD_DRIVERS, ROAD_SENSORS,
+        "3D world (MetaDrive)", worlds.names, worlds.load, ROAD_DRIVERS, ROAD_SENSORS | CAMERA,
         lambda case, window=False: launch.execute(*case, window), launch.execute_case,
         launch.save, plot.save_plot, tracking=True, needs=launch.python, has_window=True),
 }

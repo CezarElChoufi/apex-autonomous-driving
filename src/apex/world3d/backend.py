@@ -346,10 +346,11 @@ class Window3D:
                 lines.moveTo(*corner, 0.1)
                 lines.drawTo(*corner, self.HEIGHT)
         self.boxes = engine.render.attachNewNode(lines.create())
-        # Plain colour: no light, no shadow, and not visible to cameras used as sensors.
-        self.boxes.setLightOff()
+        self.boxes.setLightOff()  # plain colour
         self.boxes.setShaderOff(1)
-        self.boxes.hide(CamMask.Shadow | CamMask.DepthCam)
+        # Only for people. If our car's own camera saw them, its network would be cheating.
+        self.boxes.hide(CamMask.AllOn)
+        self.boxes.show(CamMask.MainCam)
 
 
 def _wrap(angle: float) -> float:

@@ -1,5 +1,8 @@
 .venv/
 .venv-metadrive/
+
+# A network trained on this computer
+models/own.onnx
 __pycache__/
 *.pyc
 *.egg-info/

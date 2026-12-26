@@ -1,0 +1,174 @@
+"""Our own network: what goes in, what comes out, and driving with it."""
+
+import json
+import math
+import os
+import subprocess
+import sys
+from dataclasses import replace
+
+import cv2
+import numpy as np
+import pytest
+
+from apex import runner
+from apex.carfinder import (ANSWERS, FORWARDS, HEIGHT, INCLUDED, WIDTH, CarFinder, FoundCar,
+                            annotate)
+from apex.learning import exam
+from apex.learning.pictures import change, load, open_up, wanted_answer
+from apex.world3d import launch, scenarios
+
+CARS = [{"x": 12.0, "y": 3.5, "heading": 0.1, "pixels": 900},
+        {"x": 34.0, "y": -4.2, "heading": -0.4, "pixels": 200},
+        {"x": 85.0, "y": 8.0, "heading": 3.0, "pixels": 25}]
+
+
+@pytest.fixture(scope="module")
+def finder():
+    return CarFinder(INCLUDED)
+
+
+def spoken(wanted: np.ndarray) -> np.ndarray:
+    """The perfect answer, in the form in which the network gives it."""
+    answer = wanted[:ANSWERS].copy()
+    chance = np.clip(wanted[0], 1e-3, 0.99)
+    answer[0] = np.log(chance / (1 - chance))
+    return answer
+
+
+@pytest.mark.parametrize("mirrored", [False, True])
+def test_a_perfect_answer_is_understood_perfectly(finder, mirrored):
+    """Labels go through the training format and back. Any mistake in between shows here."""
+    found = finder.understand(spoken(wanted_answer(CARS, mirrored)))
+    assert len(found) == len(CARS)
+    sign = -1 if mirrored else 1
+    for car, answer in zip(CARS, sorted(found, key=lambda car: car.x)):
+        assert answer.x == pytest.approx(car["x"], rel=0.001)
+        assert answer.y == pytest.approx(sign * car["y"], abs=0.01)
+        assert math.remainder(answer.heading - sign * car["heading"], 2 * math.pi) == (
+            pytest.approx(0.0, abs=0.01))
+
+
+def test_cars_that_can_hardly_be_seen_are_not_taught():
+    hidden = [CARS[0] | {"pixels": 3}, CARS[0] | {"x": 200.0}, CARS[0] | {"x": 5.0, "y": 30.0}]
+    assert wanted_answer(hidden, False)[7].sum() == 0
+    half_visible = CARS[0] | {"x": 5.0, "y": 4.8}  # its middle is just outside the picture
+    assert wanted_answer([half_visible], False)[7].sum() == 1
+
+
+def test_changed_pictures_are_still_pictures():
+    random = np.random.default_rng(0)
+    picture = random.integers(0, 256, (HEIGHT, WIDTH, 3), np.uint8)
+    for mirrored in (False, True):
+        changed = change(picture, mirrored, random)
+        assert changed.shape == picture.shape
+        assert 0 <= changed.min() and changed.max() <= 255
+
+
+def test_exam_gives_full_marks_only_for_right_answers():
+    pictures = [cv2.imencode(".jpg", np.zeros((HEIGHT, WIDTH, 3), np.uint8))[1]] * 3
+    right = [FoundCar(car["x"], car["y"], car["heading"], 0.05, 0.9) for car in CARS]
+    marks, wrong, _ = exam.test(lambda picture: right, pictures, [CARS] * 3)
+    assert wrong == 0 and all(mark.found == mark.placed == mark.there
+                                  for mark in marks.values())
+    assert exam.share_placed((marks, wrong, 0.0)) == 1.0
+
+    aside = [replace(car, y=car.y + 0.6 * car.x) for car in right]
+    marks, wrong, _ = exam.test(lambda picture: aside, pictures, [CARS] * 3)
+    assert wrong == 3 and exam.share_placed((marks, wrong, 0.0)) == 0.0
+    marks, wrong, _ = exam.test(lambda picture: [], pictures, [CARS] * 3)
+    assert wrong == 0 and exam.share_placed((marks, wrong, 0.0)) == 0.0
+
+
+def test_pictures_are_loaded_with_their_cars(tmp_path):
+    cv2.imwrite(str(tmp_path / "7_0010.jpg"), np.full((HEIGHT, WIDTH, 3), 90, np.uint8))
+    (tmp_path / "7.json").write_text(json.dumps([{"picture": "7_0010.jpg", "cars": CARS}]),
+                                     encoding="utf-8")
+    pictures, cars = load(tmp_path)
+    assert len(pictures) == 1 and cars == [CARS]
+    assert open_up(pictures[0]).shape == (HEIGHT, WIDTH, 3)
+    with pytest.raises(ValueError, match="no training pictures"):
+        load(tmp_path / "empty")
+
+
+def test_the_network_reads_a_picture(finder):
+    picture = np.full((HEIGHT, WIDTH, 3), 128, np.uint8)
+    found = finder.find(picture)
+    assert all(car.x > FORWARDS and 0 < car.score <= 1 for car in found)
+    drawn = annotate(picture, [FoundCar(20.0, 2.0, 0.0, 0.05, 0.9)])
+    assert drawn.shape == (2 * HEIGHT, 2 * WIDTH, 3) and (drawn != 128).any()
+
+
+def test_training_makes_a_network_that_can_be_used(tmp_path):
+    pytest.importorskip("torch", reason="PyTorch is only needed for training")
+    pytest.importorskip("onnx", reason="PyTorch is only needed for training")
+    from apex.learning.training import train
+    random = np.random.default_rng(0)
+    records = []
+    for number in range(16):
+        name = f"1_{number:04d}.jpg"
+        cv2.imwrite(str(tmp_path / name), random.integers(0, 256, (HEIGHT, WIDTH, 3), np.uint8))
+        records.append({"picture": name, "cars": CARS})
+    (tmp_path / "1.json").write_text(json.dumps(records), encoding="utf-8")
+    train(tmp_path, tmp_path / "new.onnx", rounds=1, minutes=1.0)
+    CarFinder(tmp_path / "new.onnx").find(random.integers(0, 256, (HEIGHT, WIDTH, 3), np.uint8))
+
+
+def _can_draw() -> bool:
+    try:
+        launch.python()
+    except ValueError:
+        return False
+    return sys.platform == "win32" or bool(os.environ.get("DISPLAY"))
+
+
+@pytest.mark.skipif(not _can_draw(), reason="needs MetaDrive and a screen")
+def test_the_car_drives_by_camera():
+    scenario = replace(scenarios.load("traffic"), time_limit=6.5)
+    run = launch.execute(scenario, 3100, "traffic", "camera")
+    assert run.outcome == "time limit" and run.sensors == "camera"
+    data = runner.columns(run.rows)
+    # It overtakes the car in front, and is in the middle of the new lane at the end.
+    assert data["lane"][0] == 2 and data["lane"][-1] == 1
+    assert abs(data["lateral_error"][-1]) < 0.3 and data["speed"][-1] > 5.0
+    ahead = [len(cars) for cars in run.seen[40:]]
+    assert max(ahead) >= 1  # it knows about other cars
+
+
+INSIDE_METADRIVE = """
+import math, numpy as np
+from apex.interfaces import Command, TrafficState
+from apex.world3d.backend import Window3D
+from apex.world3d.camera import CameraSimulator
+from apex.world3d.scenarios import load
+simulator = CameraSimulator()
+simulator.reset(load("traffic"), 3100)
+engine, draw = simulator.env.engine, simulator.env.engine.graphicsEngine.renderFrame
+
+# The orange frames are for people. Would our car's own camera see one right in front of it?
+before = simulator.picture().astype(int).copy()
+x, y = simulator.car.position
+h = simulator.heading
+ahead = TrafficState(1, x + 12 * math.cos(h), y + 12 * math.sin(h), h, 0.0)
+Window3D(simulator)._draw_boxes(engine, (ahead,))
+draw()
+print("FRAMES", np.abs(simulator.picture().astype(int) - before).max())
+
+# Brake hard: the car dips, the camera must not.
+for _ in range(6):
+    simulator.step(Command(-5.0, 0.0))
+camera = engine.get_sensor("picture").get_cam()
+print("TILT", abs(math.degrees(simulator.car.pitch)), abs(camera.getP(engine.render)))
+simulator.close()
+"""
+
+
+@pytest.mark.skipif(not _can_draw(), reason="needs MetaDrive and a screen")
+def test_the_camera_is_level_and_cannot_see_our_orange_frames():
+    done = subprocess.run([launch.python(), "-c", INSIDE_METADRIVE], env=launch.surroundings(),
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    results = dict(line.split(" ", 1) for line in done.stdout.splitlines()
+                   if line.startswith(("FRAMES", "TILT")))
+    assert int(results["FRAMES"]) == 0, done.stderr[-2000:]
+    car, camera = map(float, results["TILT"].split())
+    assert car > 0.5 > 0.25 > camera

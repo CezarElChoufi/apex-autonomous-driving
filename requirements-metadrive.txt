@@ -28,6 +28,8 @@ gymnasium==1.4.0
     # via metadrive-simulator
 idna==3.22
     # via requests
+imageio-ffmpeg==0.8.2
+    # via -r requirements-metadrive.in
 ipython==9.19.1
     # via mediapy
 ipython-pygments-lexers==1.2.0

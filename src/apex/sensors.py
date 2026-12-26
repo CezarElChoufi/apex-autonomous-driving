@@ -93,6 +93,7 @@ class OwnMotion:
 
 
 class SensorSuite:
+    TRACKING = {}  # settings of the tracker that suit these sensors; empty means the usual ones
     DRIFT_TIME = 5.0  # s over which the slow lane error changes
     REFLECTION_TIME = 2.0  # s over which the reflecting spot on a car changes
     CLUTTER_AREA = ((-100.0, 150.0), (-12.0, 12.0))  # m, where false alarms appear

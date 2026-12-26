@@ -15,6 +15,7 @@ from apex.junction import cli as junction
 from apex.junction import roads
 from apex.runner import (DATA, DRIVERS, PROJECT, RESULTS, Run, execute, execute_case, fingerprint,
                          load, save, timeline)
+from apex.learning import cli as learning
 from apex.parking import cli as parking
 from apex.parking import lot as lots
 from apex.plot import save_plot
@@ -249,6 +250,7 @@ def main() -> int:
     junction.add_commands(commands, RESULTS, FIRST_UNSEEN_SEED)
     parking.add_commands(commands, RESULTS, FIRST_UNSEEN_SEED)
     world3d.add_commands(commands, RESULTS, FIRST_UNSEEN_SEED)
+    learning.add_commands(commands)
 
     command = commands.add_parser("vision", help="find cars in real recorded footage")
     command.add_argument("drive", nargs="?", default="dev",

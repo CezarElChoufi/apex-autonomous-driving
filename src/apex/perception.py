@@ -81,9 +81,11 @@ class Tracker:
     JERK_ACROSS = 3.0
     ACCELERATION_FADES = 1.0  # s; braking and accelerating do not last for ever
 
-    def __init__(self, reflection_drift: float, jerk: float = 30.0):
+    def __init__(self, reflection_drift: float, jerk: float = 30.0,
+                 confirm_after: int = CONFIRM_AFTER):
         self.reflection_drift = reflection_drift  # m along a car's body, see SensorQuality
         self.jerk = jerk  # how abruptly we let cars change their acceleration
+        self.confirm_after = confirm_after
         self.state = np.zeros((0, 6))
         self.covariance = np.zeros((0, 6, 6))
         self.ids = np.zeros(0, int)
@@ -123,12 +125,12 @@ class Tracker:
         self.hits[tracks] += 1
         unused = np.setdiff1d(np.arange(len(detections)), found)
         self._start(measured[unused], towards[unused], noise[unused], velocity)
-        keep = self.missed < np.where(self.confirmed, self.GIVE_UP_AFTER, self.CONFIRM_AFTER)
+        keep = self.missed < np.where(self.confirmed, self.GIVE_UP_AFTER, self.confirm_after)
         self._select(keep)
 
     @property
     def confirmed(self) -> np.ndarray:
-        return self.hits >= self.CONFIRM_AFTER
+        return self.hits >= self.confirm_after
 
     def predicted(self, seconds: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Ids, states and velocity covariances of the believed tracks, moved forward in time."""
@@ -292,8 +294,10 @@ class Surroundings:
 class Perception:
     """The full pipeline: sensor readings in, the driver's Observation out."""
 
-    def __init__(self, quality: SensorQuality, wheelbase: float):
-        self.surroundings = Surroundings(wheelbase, Tracker(quality.reflection_drift))
+    def __init__(self, quality: SensorQuality, wheelbase: float, **tracking):
+        """`tracking` adjusts the tracker to a particular sensor, see `Tracker`."""
+        self.surroundings = Surroundings(
+            wheelbase, Tracker(quality.reflection_drift, **tracking))
         self.lane_map = LaneMap()
         self.step = -1
         self.last_frame = -1
@@ -321,7 +325,7 @@ class Perception:
 class RawPerception:
     """No tracking at all: believe the newest reading. For comparison only."""
 
-    def __init__(self, quality: SensorQuality, wheelbase: float):
+    def __init__(self, quality: SensorQuality, wheelbase: float, **tracking):
         self.lanes: tuple[Lane, ...] = ()
 
     def update(self, frame: SensorFrame, motion: OwnMotion, target_speed: float) -> Observation:

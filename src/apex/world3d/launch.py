@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from apex import runner
+from apex.carfinder import best_model
 from apex.interfaces import TrafficState
 from apex.loop import Drive
 from apex.runner import PROJECT, Run
@@ -40,18 +41,32 @@ def python() -> Path:
     raise ValueError(SETUP)
 
 
+def surroundings() -> dict[str, str]:
+    """Environment variables with which MetaDrive's Python finds this project's code."""
+    return os.environ | {"PYTHONPATH": str(PROJECT / "src"), "PYTHONUTF8": "1"}
+
+
+def make_pictures(folder: Path, first_road: int, pictures: int) -> int:
+    """Make labelled camera pictures for training. Shows the progress while it works."""
+    return subprocess.run([python(), "-m", "apex.world3d.pictures", folder, str(first_road),
+                           str(pictures)], cwd=PROJECT, env=surroundings()).returncode
+
+
 def execute(scenario: World3DScenario, seed: int, driver_name: str = "traffic",
-            sensors: str = "normal", tracking: bool = True, window: bool = False) -> Run3D:
+            sensors: str = "normal", tracking: bool = True, window: bool = False,
+            video: Path | None = None, title: str = "APEX Autonomous") -> Run3D:
     request = {"scenario": scenario.to_dict(), "seed": seed, "driver": driver_name,
-               "sensors": sensors, "tracking": tracking, "window": window}
+               "sensors": sensors, "tracking": tracking, "window": window,
+               "video": str(video) if video else None, "title": title,
+               "model": str(best_model())}
     interpreter = python()
     with tempfile.TemporaryDirectory() as folder:
         question, reply = Path(folder) / "request.json", Path(folder) / "answer.json"
         question.write_text(json.dumps(request), encoding="utf-8")
         done = subprocess.run(
             [interpreter, "-m", "apex.world3d.worker", question, reply], cwd=PROJECT,
-            env=os.environ | {"PYTHONPATH": str(PROJECT / "src"), "PYTHONUTF8": "1"},
-            capture_output=True, text=True, encoding="utf-8", errors="replace")
+            env=surroundings(), capture_output=True, text=True, encoding="utf-8",
+            errors="replace")
         if not reply.is_file():
             if window and done.returncode == 0:
                 raise WindowClosed

@@ -1,0 +1,5 @@
+# Only for training our own network (python -m apex train-camera). Driving with the trained
+# network does not need this.
+-c requirements.txt
+torch
+onnx

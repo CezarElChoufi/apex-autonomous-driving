@@ -20,7 +20,12 @@ VIEW = 90.0  # degrees from left to right
 FOCAL = WIDTH / 2 / math.tan(math.radians(VIEW / 2))  # pixels
 FORWARDS, UP = 0.6, 0.85  # m from the middle of our car to the camera
 
+MODELS = Path(__file__).resolve().parents[2] / "models"
+INCLUDED = MODELS / "cars.onnx"  # comes with the project
+TRAINED_HERE = MODELS / "own.onnx"  # made by `python -m apex train-camera`, used if it exists
+
 PATCH = 4  # pixels
+ANSWERS = 7  # per patch: car or not, exact place (2), distance, doubt, heading (2)
 USUAL_DISTANCE = 30.0  # m; the network answers relative to this
 SAME_CAR = 2.5  # m; two answers closer than this are about one car
 
@@ -34,15 +39,23 @@ class FoundCar:
     score: float  # how sure the network is that there is a car, 0 to 1
 
 
+def best_model() -> Path:
+    return TRAINED_HERE if TRAINED_HERE.is_file() else INCLUDED
+
+
 class CarFinder:
-    def __init__(self, model: Path, least_score: float = 0.35):
+    def __init__(self, model: Path, least_score: float = 0.5):
         self.network = cv2.dnn.readNet(str(model))
         self.least_score = least_score
 
     def find(self, picture: np.ndarray) -> list[FoundCar]:
         """Look at one picture (blue, green, red) of WIDTH by HEIGHT pixels."""
         self.network.setInput(picture.astype(np.float32).transpose(2, 0, 1)[None] / 255 - 0.5)
-        heat, right, down, distance, doubt, sine, cosine = self.network.forward()[0]
+        return self.understand(self.network.forward()[0])
+
+    def understand(self, answer: np.ndarray) -> list[FoundCar]:
+        """Turn the network's numbers into cars."""
+        heat, right, down, distance, doubt, sine, cosine = answer
         score = 1 / (1 + np.exp(-heat))
         # The middle of a car is a patch that scores higher than all its neighbours.
         peaks = (score >= self.least_score) & (score >= cv2.dilate(score, np.ones((3, 3))))

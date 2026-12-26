@@ -1,0 +1,104 @@
+# Milestone 6, part B: driving by camera
+
+**Goal:** the car sees all cars in front of it with its own camera and a neural network that
+we trained ourselves, and it is tested as strictly as the driver with simulated sensors.
+
+![What our car sees: every frame and distance comes from our network](images/camera.jpg)
+
+## Why our own network
+
+Milestone 3b used YOLOX-S, a network that others trained on photos. It is good at finding
+cars that are near, but for driving it has three weaknesses: it misses small, distant cars,
+it does not say how far away a car is, and it is slow without a graphics card.
+
+Ours does only one job, so it can be small: about 700,000 numbers instead of 9 million.
+
+## How it works
+
+1. **Pictures without hand labelling** (`world3d/pictures.py`). Our driver drives along
+   random roads in the 3D world and the camera takes a picture twice per second. A second,
+   invisible camera sees every car in a colour of its own. So the simulator knows exactly
+   which cars can be seen, even if only a corner sticks out, and where they are.
+2. **The network** (`learning/network.py`). It looks at the whole picture at once and answers
+   for every patch of 4 by 4 pixels: is this the middle of a car, how far away is it, which
+   way does it point, **and how sure am I?**
+3. **Training** (`learning/training.py`). Show it pictures, compare the answers with the
+   truth, and adjust the numbers a little, a few thousand times. Light and colours are varied,
+   so that it does not rely on them.
+4. **Driving** (`world3d/eyes.py`). Each answer goes to the same tracking as before, together
+   with its doubt. The tracking works out from many pictures how fast the cars move,
+   because a single picture cannot show that. Planning and control are unchanged.
+
+## Four separate sets of roads
+
+| Used for | Roads (random seeds) |
+|---|---|
+| Training | 1000 and up |
+| Testing the network | 3000-3099 |
+| Adjusting the tracking to the camera | 3100-3199 |
+| Final test of the whole car | 300-319 |
+
+## The network alone
+
+Tested on 350 pictures of roads it was never trained on. *Found* means that it reported
+something in the right direction, *well placed* that the distance was also right to within a
+quarter.
+
+| Distance | Found by ours | Found by YOLOX-S | Our distance off by | YOLOX-S distance off by |
+|---|---:|---:|---:|---:|
+| 0-15 m | 81% | **90%** | 3% | 21% |
+| 15-30 m | **96%** | 88% | 1% | 12% |
+| 30-50 m | **91%** | 39% | 2% | 7% |
+| 50-80 m | **78%** | 17% | 3% | 8% |
+| 80-120 m | **66%** | 4% | 4% | 3% |
+
+Ours needs about 8 ms per picture, YOLOX-S about 90 ms on the same processor. Ours reported one
+car that was not there in about 100 pictures. YOLOX-S found only 9 cars beyond 80 m, so its
+distance error there says little. The comparison is not completely fair:
+YOLOX-S has never seen pictures from this 3D world. But training for the job is exactly what
+one would do in practice.
+
+YOLOX-S does not state any distance. Here it is worked out from where the car touches the
+road, as in Milestone 3b.
+
+## The whole car
+
+**The final test has not been done yet.** On six roads of the tuning set, with up to 20 other
+cars, all six drives passed. That is encouraging, but only new roads count. The test: roads
+300-319 in all four scenarios, 80 drives, with the limits of
+[Milestone 6](milestone-6.md). The same roads are driven with simulated sensors, to see what
+the camera costs.
+
+| Roads 300-319, 80 drives | Passed | Collisions |
+|---|---:|---:|
+| Simulated sensors | 68 | 0 |
+| Our camera and network | not tested yet | |
+
+## What testing found
+
+| Found by | Problem | Fix |
+|---|---|---|
+| Test on the laptop: 46% of the cars 50-80 m away found, instead of about 80% | Computers without a graphics card draw the sun's shadows wrongly, so the network had only seen dark roads | Switch those shadows off, and vary the light in training |
+| Replaying drives: tracked cars typically 1.6 m from where they really were, and mostly too near while speeding up | The car's nose dips and rises by up to 1°, and the camera with it | Stabilise the picture with the motion sensor, as phones do, and train on such pictures: 0.7 m on the same road |
+| Thinking about the live view | The orange frames drawn for people were also visible to the car's own camera, so its network could have cheated | Hide them from all sensors, with a test |
+| Replaying drives | A third of the reported cars were not there, or in the wrong place | Demand more certainty, and more pictures before believing in a car |
+
+## Known limits
+
+- **Only the view ahead comes from the camera.** Cars beside and behind us, our own motion
+  and the lanes still come from simulated sensors.
+- **One simulated world.** The network has only seen MetaDrive's roads and its few car models,
+  by day and in good weather. It would not work on real pictures. The tests on real footage
+  are in [Milestone 3b](milestone-3b.md).
+- **Cars that are cut off at the edge of the picture** are found less often.
+
+## Do it yourself
+
+```powershell
+python -m pip install -r requirements-training.txt     # PyTorch, only for training
+python -m apex make-pictures                           # about 1 hour with a graphics card
+python -m apex train-camera                            # a few hours
+python -m apex test-camera --compare                   # against YOLOX-S
+python -m apex drive3d traffic --sensors camera --window
+python -m apex drive3d traffic --sensors camera --video
+```

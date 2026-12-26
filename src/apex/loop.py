@@ -36,13 +36,15 @@ class Drive:
 
 
 def drive(simulator: Simulator, scenario, seed: int, driver_name: str, sensors: str,
-          tracking: bool, window=None) -> Drive:
+          tracking: bool, window=None, make_suite=SensorSuite) -> Drive:
+    """`make_suite` builds the sensors; the camera brings its own."""
     truth = simulator.reset(scenario, seed)
     driver = DRIVERS[driver_name](simulator.wheelbase)
     quality = SENSORS[sensors]
     if quality:
-        suite = SensorSuite(quality, seed)
-        perception = (Perception if tracking else RawPerception)(quality, simulator.wheelbase)
+        suite = make_suite(quality, seed)
+        perception = (Perception if tracking else RawPerception)(
+            quality, simulator.wheelbase, **suite.TRACKING)
     score = PerceptionScore()
     rows, traffic, seen, loop_ms = [], [], [], []
     while True:

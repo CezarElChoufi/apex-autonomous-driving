@@ -9,12 +9,15 @@ from pathlib import Path
 
 from apex import recording
 from apex.batch import print_failures, run_cases, write_csv
+from apex.carfinder import best_model
 from apex.evaluation import AT_LEAST
 from apex.loop import DRIVERS
 from apex.plot import save_plot
 from apex.sensors import SENSORS
 from apex.world3d import launch, scenarios
 
+TITLES = {"traffic": "APEX Autonomous", "baseline": "First version: does not see other cars",
+          "follower": "APEX Autonomous, without lane changes"}  # shown in videos
 TABLE = (("min gap", "min_gap_m", min), ("min TTC", "min_time_to_collision_s", min),
          ("braking", "max_braking_mps2", max), ("caused", "braking_caused_mps2", max),
          ("cornering", "max_lateral_acceleration_mps2", max),
@@ -27,6 +30,8 @@ def add_commands(commands, results: Path, first_seed: int) -> None:
                          help=f"one of: {', '.join(scenarios.names())}")
     command.add_argument("--seed", type=int, default=0, help="which random road and traffic")
     command.add_argument("--window", action="store_true", help="watch it live in 3D")
+    command.add_argument("--video", action="store_true",
+                         help="make a video of the drive; this takes a few minutes")
     _add_options(command)
     command.set_defaults(action=lambda args: _drive(args, results))
 
@@ -41,7 +46,8 @@ def add_commands(commands, results: Path, first_seed: int) -> None:
 
 def _add_options(command: argparse.ArgumentParser) -> None:
     command.add_argument("--driver", choices=DRIVERS, default="traffic")
-    command.add_argument("--sensors", choices=SENSORS, default="normal")
+    command.add_argument("--sensors", choices=(*SENSORS, "camera"), default="normal",
+                         help="'camera' sees everything ahead through our own network")
     command.add_argument("--raw", action="store_true",
                          help="skip tracking: give the driver unprocessed readings")
 
@@ -52,7 +58,15 @@ def _drive(args, results: Path) -> int:
     print(f"=== APEX 3D: {scenario.name}, seed {args.seed}, driver {args.driver}, "
           f"{args.sensors} sensors{' without tracking' if args.raw else ''} ===")
     print("Starting MetaDrive. This takes a few seconds...", flush=True)
-    run = launch.execute(scenario, args.seed, args.driver, args.sensors, not args.raw, args.window)
+    if args.sensors == "camera":
+        print(f"Seeing with our network models/{best_model().name}")
+    video = None
+    if args.video:
+        video = results / "videos" / (f"{scenario.name}_{args.driver}_{args.sensors}"
+                                      f"_seed{args.seed}.mp4")
+        print("Making the video. This takes a few minutes...", flush=True)
+    run = launch.execute(scenario, args.seed, args.driver, args.sensors, not args.raw,
+                         args.window and not video, video, TITLES.get(args.driver, args.driver))
     folder = launch.save(run, results)
     save_plot(run, folder / "plot.png")
     recording.save(run, folder)
@@ -64,6 +78,8 @@ def _drive(args, results: Path) -> int:
               f"{run.metrics[name]:>7.2f}  ({bound} {limit:g})")
     drawn = f", drawn by {run.graphics}" if run.graphics else ""
     print(f"Loop time: {run.loop_ms_p95:.1f} ms for 95% of steps (budget 50 ms){drawn}")
+    if video:
+        print(f"Video saved to {video.relative_to(results.parent)}")
     print(f"Saved to {folder.relative_to(results.parent)}")
     print(f"=== RESULT: {'PASS' if run.passed else 'FAIL'} ===")
     return 0 if run.passed else 1
