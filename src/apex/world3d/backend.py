@@ -52,7 +52,7 @@ class MetaDriveSimulator:
         random = np.random.default_rng([seed, 6])
         lane, speed = int(random.integers(LANES)), float(random.uniform(*scenario.start_speed))
         loadPrcFileData("", "sync-video 0")
-        self.env = MetaDriveEnv({
+        settings = {
             "map_config": {"type": "block_sequence", "config": scenario.blocks,
                            "lane_width": LANE_WIDTH, "lane_num": LANES},
             "num_scenarios": 1, "start_seed": seed,
@@ -64,7 +64,8 @@ class MetaDriveSimulator:
                 "spawn_lane_index": (">", ">>", lane), "spawn_velocity": [speed, 0.0],
                 "spawn_velocity_car_frame": True, "show_navi_mark": False,
                 # Our car has its own sensors; MetaDrive's would only cost time.
-                "lidar": {"num_lasers": 0, "distance": 0, "num_others": 0}}})
+                "lidar": {"num_lasers": 0, "distance": 0, "num_others": 0}}}
+        self.env = MetaDriveEnv(self._adjust(settings))
         self.env.reset(seed=seed)
         if self.window:
             self.env.engine.force_fps.disable()  # `Window3D` keeps the time
@@ -102,6 +103,10 @@ class MetaDriveSimulator:
             self.env = None
 
     # Preparing
+
+    def _adjust(self, settings: dict) -> dict:
+        """Lets a simulator with more equipment, such as a camera, add its settings."""
+        return settings
 
     def _add_traffic(self, random: np.random.Generator) -> None:
         """Put cars on every road that leads our way, ramps included.
