@@ -62,11 +62,18 @@ SENSORS = {
 
 @dataclass(frozen=True)
 class Detection:
-    """One radar-like echo. It does not say which car it is, or whether it is one."""
+    """One reading. It does not say which car it is, or whether it is one.
+
+    Each reading states its own accuracy, so that the tracker can combine good and bad
+    sensors. A camera cannot measure `closing`, which it expresses by a huge error.
+    """
 
     distance: float
     angle: float  # positive to the left
     closing: float  # m/s at which the distance changes; negative when it shrinks
+    distance_error: float  # standard deviations
+    angle_error: float
+    closing_error: float
 
 
 @dataclass(frozen=True)
@@ -118,6 +125,8 @@ class SensorSuite:
 
     def _detect(self, truth: Observation, state: VehicleState) -> tuple[Detection, ...]:
         quality, random = self.quality, self.random
+        errors = (quality.distance_error, quality.angle_error,
+                  math.hypot(quality.closing_error, quality.speed_error))
         detections = []
         for vehicle in truth.vehicles:
             self.reflection[vehicle.id] = self._wander(
@@ -138,11 +147,11 @@ class SensorSuite:
             detections.append(Detection(
                 max(0.5, distance + random.normal(0.0, quality.distance_error)),
                 angle + random.normal(0.0, quality.angle_error),
-                closing + random.normal(0.0, quality.closing_error)))
+                closing + random.normal(0.0, quality.closing_error), *errors))
         for _ in range(random.poisson(quality.false_alarms)):
             x, y = (random.uniform(*limits) for limits in self.CLUTTER_AREA)
             detections.append(Detection(math.hypot(x, y), math.atan2(y, x),
-                                        random.uniform(-15.0, 15.0)))
+                                        random.uniform(-15.0, 15.0), *errors))
         random.shuffle(detections)  # the order carries no information either
         return tuple(detections)
 

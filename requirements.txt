@@ -37,7 +37,10 @@ numpy==2.5.5
     #   gymnasium
     #   highway-env
     #   matplotlib
+    #   opencv-python-headless
     #   pandas
+opencv-python-headless==5.1.0.95
+    # via apex-autonomous
 packaging==26.4
     # via
     #   matplotlib

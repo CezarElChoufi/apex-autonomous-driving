@@ -8,6 +8,7 @@ import io
 import json
 import math
 import platform
+import re
 import subprocess
 import time
 from dataclasses import asdict, dataclass
@@ -27,6 +28,7 @@ from apex.simulator import HighwaySimulator
 
 PROJECT = Path(__file__).resolve().parents[2]
 RESULTS = PROJECT / "results"
+DATA = PROJECT / "data"
 
 DRIVERS = {
     "traffic": TrafficDriver,  # the current driver
@@ -146,9 +148,14 @@ def traffic_csv(traffic: list[tuple[TrafficState, ...]]) -> str:
 
 
 def fingerprint(run: Run) -> str:
-    """A short code that changes if any recorded value changes."""
+    """A short code that changes if any recorded value changes by about a millimetre.
+
+    Different processors round the last digit differently (about 1e-12 m), so comparing
+    every digit would report differences between computers that mean nothing.
+    """
     recording = telemetry_csv(run.rows) + traffic_csv(run.traffic) + traffic_csv(run.seen)
-    return hashlib.sha256(recording.encode()).hexdigest()[:12]
+    coarse = re.sub(r"-?\d+\.\d{6}", lambda number: f"{float(number[0]):.3f}", recording)
+    return hashlib.sha256(coarse.replace("-0.000", "0.000").encode()).hexdigest()[:12]
 
 
 def timeline(run: Run) -> list[tuple[float, str]]:

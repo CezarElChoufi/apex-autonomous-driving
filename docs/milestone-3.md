@@ -1,11 +1,11 @@
-# Milestone 3: perception
+# Milestone 3, part A: noisy sensors and tracking
 
 **Exit criterion:** at least one genuine perception pipeline is evaluated on its own and
 connected to the driver where feasible.
 
 - **Part A, this page:** simulated radar and lane sensors with realistic flaws, and the
-  tracking software that makes them usable.
-- **Part B, next:** a computer vision model on recorded driving footage.
+  tracking software that makes them usable. Confirmed on the Windows laptop: 200 of 200.
+- **[Part B](milestone-3b.md):** computer vision on real recorded footage.
 
 ## The problem
 

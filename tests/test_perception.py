@@ -67,13 +67,14 @@ def test_a_car_hidden_behind_another_is_not_visible():
 STILL = (np.zeros(2), 0.0, np.zeros(2))  # position, heading and velocity of our car
 
 
-def echo(x, y, vx=0.0, vy=0.0):
+def echo(x, y, vx=0.0, vy=0.0, quality=NORMAL):
     distance = math.hypot(x, y)
-    return Detection(distance, math.atan2(y, x), (x * vx + y * vy) / distance)
+    return Detection(distance, math.atan2(y, x), (x * vx + y * vy) / distance,
+                     quality.distance_error, quality.angle_error, quality.closing_error)
 
 
 def test_tracker_learns_speed_and_braking():
-    tracker, x, speed = Tracker(NORMAL), 30.0, 20.0
+    tracker, x, speed = Tracker(NORMAL.reflection_drift), 30.0, 20.0
     for _ in range(60):
         tracker.update((echo(x, 3.0, speed),), *STILL)
         x += speed * STEP
@@ -84,7 +85,7 @@ def test_tracker_learns_speed_and_braking():
 
 
 def test_tracker_keeps_the_same_identity_through_missed_readings():
-    tracker, seen = Tracker(NORMAL), []
+    tracker, seen = Tracker(NORMAL.reflection_drift), []
     for i in range(80):
         detections = () if 30 <= i < 40 else (echo(30.0 + i, 0.0, 20.0),)
         tracker.update(detections, *STILL)
@@ -96,7 +97,7 @@ def test_tracker_keeps_the_same_identity_through_missed_readings():
 
 
 def test_single_false_alarms_are_not_believed():
-    tracker, random = Tracker(NORMAL), np.random.default_rng(0)
+    tracker, random = Tracker(NORMAL.reflection_drift), np.random.default_rng(0)
     for _ in range(200):
         alarm = echo(random.uniform(10, 140), random.uniform(-12, 12), random.uniform(-15, 15))
         tracker.update((alarm,) if random.random() < 0.1 else (), *STILL)
@@ -104,7 +105,7 @@ def test_single_false_alarms_are_not_believed():
 
 
 def test_two_cars_side_by_side_stay_two_cars():
-    tracker = Tracker(NORMAL)
+    tracker = Tracker(NORMAL.reflection_drift)
     for i in range(40):
         tracker.update((echo(20.0 + i, 2.0, 20.0), echo(20.0 + i, -2.0, 20.0)), *STILL)
     ids, state, _ = tracker.predicted(0.0)
@@ -115,9 +116,9 @@ def test_two_cars_side_by_side_stay_two_cars():
 def test_tracker_is_less_sure_with_worse_sensors():
     uncertainty = []
     for quality in (NORMAL, SENSORS["poor"]):
-        tracker = Tracker(quality)
+        tracker = Tracker(quality.reflection_drift)
         for i in range(40):
-            tracker.update((echo(30.0 + i, 0.0, 20.0),), *STILL)
+            tracker.update((echo(30.0 + i, 0.0, 20.0, quality=quality),), *STILL)
         uncertainty.append(tracker.predicted(0.0)[2][0, 1, 1])
     assert uncertainty[1] > uncertainty[0]
 

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from apex.evaluation import AT_LEAST, SEEN_AT_LEAST, SEEN_AT_MOST
-from apex.runner import (DRIVERS, PROJECT, RESULTS, Run, execute, execute_case, fingerprint,
+from apex import recorded
+from apex.runner import (DATA, DRIVERS, PROJECT, RESULTS, Run, execute, execute_case, fingerprint,
                          load, save, timeline)
 from apex.plot import save_plot
 from apex.scenario import load_scenario, scenario_names
@@ -18,6 +20,8 @@ from apex.sensors import SENSORS
 from apex.window import Window, WindowClosed
 
 FIRST_HELD_OUT_SEED = 100  # seeds 0-9 are for tuning; judge the result on others
+
+LONGEST_LOG = 25  # lines of the driver's reasoning to print
 
 # Evaluation table: column title, metric, and whether the worst case is its max or min.
 TABLE = (("min gap", "min_gap_m", min), ("min TTC", "min_time_to_collision_s", min),
@@ -59,8 +63,11 @@ def command_run(args) -> int:
     folder = save(run)
     save_plot(run, folder / "plot.png")
     print("What the driver did:")
-    for time, event in timeline(run):
+    events = timeline(run)
+    for time, event in events if len(events) <= LONGEST_LOG else events[:LONGEST_LOG]:
         print(f"  {time:5.1f} s  {event}")
+    if len(events) > LONGEST_LOG:
+        print(f"  ...and {len(events) - LONGEST_LOG} more changes of mind, all in run.json")
     print_checks(run)
     if run.perception:
         print("How well it saw the other cars:")
@@ -130,6 +137,43 @@ def command_evaluate(args) -> int:
     return 0 if not failures else 1
 
 
+def command_vision(args) -> int:
+    drive = recorded.RecordedDrive(DATA / "drives" / args.drive)
+    print(f"=== APEX VISION: recorded drive {args.drive}, {len(drive) * recorded.STEP:.0f} s ===")
+
+    def progress(done: int, total: int) -> None:
+        if done % 20 == 0 or done == total:
+            print(f"\rLooking for cars: image {done} of {total}", end="", flush=True)
+
+    boxes, milliseconds = recorded.detect_all(drive, DATA / "yolox_s.onnx", progress)
+    if milliseconds:
+        print(f"\nThe network needs {milliseconds:.0f} ms per image on this computer.")
+    tracked = recorded.track(drive, boxes)
+    metrics = recorded.summarise(recorded.compare(drive, boxes, tracked))
+    checks = recorded.meets(metrics)
+    print(f"Compared with the car's radar, {metrics['comparisons']} times, for moving cars "
+          "up to 60 m ahead:")
+    show = {"cars_found": "{:.1%}", "cars_tracked": "{:.1%}", "distance_error": "{:.1%}",
+            "tracked_distance_error": "{:.1%}", "tracked_speed_error_mps": "{:.2f}"}
+    for name, style in show.items():
+        if name in checks:
+            bound, limit = recorded.TARGETS[name]
+            print(f"[{'PASS' if checks[name] else 'FAIL'}] {name:<26}"
+                  f"{style.format(metrics[name]):>7}  (target: {bound} {limit:g})")
+        else:
+            print(f"[    ] {name:<26}{style.format(metrics[name]):>7}")
+    RESULTS.mkdir(exist_ok=True)
+    output = RESULTS / f"vision_{args.drive}.json"
+    output.write_text(json.dumps(metrics | {"checks": checks}, indent=2), encoding="utf-8")
+    print(f"Saved to {show_path(output)}")
+    if args.video:
+        path = RESULTS / f"vision_{args.drive}.mp4"
+        recorded.write_video(drive, boxes, tracked, path)
+        print(f"Video saved to {show_path(path)}")
+    print(f"=== RESULT: {'PASS' if all(checks.values()) else 'FAIL'} ===")
+    return 0 if all(checks.values()) else 1
+
+
 def describe_sensing(args) -> str:
     return f"{args.sensors} sensors{' without tracking' if args.raw else ''}"
 
@@ -194,6 +238,12 @@ def main() -> int:
     command.add_argument("--workers", type=positive, default=max(1, (os.cpu_count() or 2) // 2),
                          help="how many runs to compute at the same time")
     command.set_defaults(action=command_evaluate)
+
+    command = commands.add_parser("vision", help="find cars in real recorded footage")
+    command.add_argument("drive", nargs="?", default="dev",
+                         help="dev (default), test1, test2 or test3")
+    command.add_argument("--video", action="store_true", help="also save an annotated video")
+    command.set_defaults(action=command_vision)
 
     args = parser.parse_args()
     try:

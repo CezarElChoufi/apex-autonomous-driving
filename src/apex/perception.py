@@ -75,12 +75,13 @@ class Tracker:
     GIVE_UP_AFTER = 14  # steps without a detection
     GATE = 16.0  # squared "number of standard deviations" at which a match is refused
     TOO_CLOSE = 3.0  # m; two cars cannot be this close, so it is not a new one
-    JERK_ALONG = 30.0  # how abruptly cars change acceleration along their direction
+    UNKNOWN_SPEED = 8.0  # m/s by which a new car may differ from what we assume
     JERK_ACROSS = 3.0
     ACCELERATION_FADES = 1.0  # s; braking and accelerating do not last for ever
 
-    def __init__(self, quality: SensorQuality):
-        self.quality = quality
+    def __init__(self, reflection_drift: float, jerk: float = 30.0):
+        self.reflection_drift = reflection_drift  # m along a car's body, see SensorQuality
+        self.jerk = jerk  # how abruptly we let cars change their acceleration
         self.state = np.zeros((0, 6))
         self.covariance = np.zeros((0, 6, 6))
         self.ids = np.zeros(0, int)
@@ -108,7 +109,7 @@ class Tracker:
         measured = np.column_stack([
             position + distance[:, None] * towards,
             np.array([d.closing for d in detections]) + towards @ velocity]).reshape(-1, 3)
-        noise = self._noise(distance, towards, heading)
+        noise = self._noise(detections, towards, heading)
         view = np.zeros((len(detections), 3, 6))
         view[:, 0, 0] = view[:, 1, 1] = 1.0
         view[:, 2, 2:4] = towards
@@ -138,23 +139,25 @@ class Tracker:
         self.state = self.state @ self.motion.T
         along = _directions(self.state[:, 2:4])
         across = np.column_stack([-along[:, 1], along[:, 0]])
-        jerk = (self.JERK_ALONG * along[:, :, None] * along[:, None, :]
+        jerk = (self.jerk * along[:, :, None] * along[:, None, :]
                 + self.JERK_ACROSS * across[:, :, None] * across[:, None, :])
         added = np.einsum("ij,nkl->nikjl", self.spread, jerk).reshape(-1, 6, 6)
         self.covariance = self.motion @ self.covariance @ self.motion.T + added
 
-    def _noise(self, distance: np.ndarray, towards: np.ndarray, heading: float) -> np.ndarray:
+    def _noise(self, detections: tuple[Detection, ...], towards: np.ndarray,
+               heading: float) -> np.ndarray:
         """Uncertainty of each detection along and across the line of sight, and along the road."""
-        quality = self.quality
+        distance_error, sideways_error, closing_error = np.array(
+            [(d.distance_error, d.distance * d.angle_error, d.closing_error)
+             for d in detections]).reshape(-1, 3).T
         across = np.column_stack([-towards[:, 1], towards[:, 0]])
         road = np.array([math.cos(heading), math.sin(heading)])
-        noise = np.zeros((len(distance), 3, 3))
+        noise = np.zeros((len(detections), 3, 3))
         noise[:, :2, :2] = (
-            quality.distance_error**2 * towards[:, :, None] * towards[:, None, :]
-            + ((distance * quality.angle_error) ** 2)[:, None, None]
-            * across[:, :, None] * across[:, None, :]
-            + quality.reflection_drift**2 * np.outer(road, road))
-        noise[:, 2, 2] = quality.closing_error**2 + quality.speed_error**2
+            (distance_error**2)[:, None, None] * towards[:, :, None] * towards[:, None, :]
+            + (sideways_error**2)[:, None, None] * across[:, :, None] * across[:, None, :]
+            + self.reflection_drift**2 * np.outer(road, road))
+        noise[:, 2, 2] = closing_error**2
         return noise
 
     def _match(self, measured, noise, view) -> tuple[np.ndarray, np.ndarray]:
@@ -183,7 +186,7 @@ class Tracker:
         self.covariance[tracks] = (covariance + covariance.transpose(0, 2, 1)) / 2
 
     def _start(self, measured, towards, noise, own_velocity) -> None:
-        """Begin tentative tracks. Only the speed along the line of sight is known."""
+        """Begin tentative tracks. At most the speed along the line of sight is known."""
         if len(self.state) and len(measured):
             distance = np.linalg.norm(measured[:, None, :2] - self.state[None, :, :2], axis=2)
             new = distance.min(axis=1) > self.TOO_CLOSE
@@ -196,9 +199,10 @@ class Tracker:
         across = np.column_stack([-towards[:, 1], towards[:, 0]])
         covariance = np.zeros((count, 6, 6))
         covariance[:, :2, :2] = noise[:, :2, :2]
-        covariance[:, 2:4, 2:4] = (noise[:, 2, 2][:, None, None]
-                                   * towards[:, :, None] * towards[:, None, :]
-                                   + 8.0**2 * across[:, :, None] * across[:, None, :])
+        unknown = self.UNKNOWN_SPEED**2
+        along = np.minimum(noise[:, 2, 2], unknown)[:, None, None]
+        covariance[:, 2:4, 2:4] = (along * towards[:, :, None] * towards[:, None, :]
+                                   + unknown * across[:, :, None] * across[:, None, :])
         covariance[:, 4, 4] = covariance[:, 5, 5] = 2.0**2
         self.state = np.vstack([self.state, np.hstack(
             [measured[:, :2], velocity, np.zeros((count, 2))])])
@@ -251,28 +255,26 @@ class LaneMap:
         self.remaining = [remaining - distance for remaining in self.remaining]
 
 
-class Perception:
-    """The full pipeline: sensor readings in, the driver's Observation out."""
+class Surroundings:
+    """Odometry and tracker together: where the other cars are, seen from our moving car.
 
-    def __init__(self, quality: SensorQuality, wheelbase: float):
+    Used for the simulated sensors as well as for recorded real ones.
+    """
+
+    def __init__(self, wheelbase: float, tracker: Tracker):
         self.odometry = Odometry(wheelbase)
-        self.tracker = Tracker(quality)
-        self.lane_map = LaneMap()
-        self.step = -1
-        self.last_frame = -1
+        self.tracker = tracker
 
-    def update(self, frame: SensorFrame, motion: OwnMotion, target_speed: float) -> Observation:
-        self.step += 1
+    def move(self, motion: OwnMotion) -> None:
+        """Call once per step, before `measure`."""
         self.odometry.update(motion)
-        self.lane_map.advance(self.odometry.speed * STEP)
-        age = self.step - frame.number
-        if frame.number > self.last_frame:
-            self.last_frame = frame.number
-            position, heading, velocity = self.odometry.at(age)
-            self.tracker.update(frame.detections, position, heading, velocity)
-            if frame.lanes is not None:
-                self.lane_map.update(frame.lanes, position, heading)
 
+    def measure(self, detections: tuple[Detection, ...], age: int = 0) -> None:
+        """Use detections that were made `age` steps ago."""
+        self.tracker.update(detections, *self.odometry.at(age))
+
+    def vehicles(self, age: int = 0) -> tuple[DetectedVehicle, ...]:
+        """The tracked cars now, given that the last detections were `age` steps old."""
         to_car = rotation(self.odometry.heading)  # as row vectors: world -> car
         ids, state, uncertainty = self.tracker.predicted(age * STEP)
         positions = (state[:, 0:2] - self.odometry.position) @ to_car
@@ -280,12 +282,38 @@ class Perception:
         braking = np.sum(state[:, 4:6] * _directions(state[:, 2:4]), axis=1)
         across = to_car[:, 1]
         unsure = np.sqrt(np.einsum("i,nij,j->n", across, uncertainty, across))
-        vehicles = tuple(
+        return tuple(
             DetectedVehicle(int(id), float(x), float(y), float(vx), float(vy), float(a), float(u))
             for id, (x, y), (vx, vy), a, u in zip(ids, positions, velocities, braking, unsure))
-        lanes = tuple(Lane((line - self.odometry.position) @ to_car, remaining)
+
+
+class Perception:
+    """The full pipeline: sensor readings in, the driver's Observation out."""
+
+    def __init__(self, quality: SensorQuality, wheelbase: float):
+        self.surroundings = Surroundings(wheelbase, Tracker(quality.reflection_drift))
+        self.lane_map = LaneMap()
+        self.step = -1
+        self.last_frame = -1
+
+    def update(self, frame: SensorFrame, motion: OwnMotion, target_speed: float) -> Observation:
+        self.step += 1
+        self.surroundings.move(motion)
+        odometry = self.surroundings.odometry
+        self.lane_map.advance(odometry.speed * STEP)
+        age = self.step - frame.number
+        if frame.number > self.last_frame:
+            self.last_frame = frame.number
+            self.surroundings.measure(frame.detections, age)
+            if frame.lanes is not None:
+                position, heading, _ = odometry.at(age)
+                self.lane_map.update(frame.lanes, position, heading)
+
+        to_car = rotation(odometry.heading)
+        lanes = tuple(Lane((line - odometry.position) @ to_car, remaining)
                       for line, remaining in zip(self.lane_map.lines, self.lane_map.remaining))
-        return Observation(self.odometry.speed, target_speed, lanes, lane_beside(lanes), vehicles)
+        return Observation(odometry.speed, target_speed, lanes, lane_beside(lanes),
+                           self.surroundings.vehicles(age))
 
 
 class RawPerception:

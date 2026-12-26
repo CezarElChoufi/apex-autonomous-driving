@@ -105,6 +105,19 @@ def test_same_seed_repeats_exactly_even_in_another_process(result):
     assert here != fingerprint(execute(load_scenario("cut_in"), 1))
 
 
+def test_fingerprint_ignores_rounding_but_not_real_changes():
+    run = execute(load_scenario("straight"), 0)
+    original = fingerprint(run)
+    run.rows[50]["steering"] = -1e-13
+    rounding = fingerprint(run)
+    run.rows[50]["steering"] = 1e-13
+    assert fingerprint(run) == rounding
+    run.rows[50]["x"] += 1e-12
+    assert fingerprint(run) == rounding
+    run.rows[50]["x"] += 0.01
+    assert fingerprint(run) != rounding != original
+
+
 def test_saved_run_loads_back_identically(tmp_path):
     run = execute(load_scenario("cut_in"), seed=1)
     loaded = load(save(run, tmp_path / "run"))

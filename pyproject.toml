@@ -12,6 +12,7 @@ dependencies = [
     "highway-env",
     "matplotlib",
     "numpy",
+    "opencv-python-headless",
     "psutil",
     "pygame-ce",
 ]
