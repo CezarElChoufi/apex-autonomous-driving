@@ -177,7 +177,7 @@ from apex.interfaces import Command, TrafficState
 from apex.world3d.backend import Window3D
 from apex.world3d.camera import CameraSimulator
 from apex.world3d.scenarios import load
-simulator = CameraSimulator()
+simulator = CameraSimulator(labels=True)
 simulator.reset(load("traffic"), 3100)
 engine, draw = simulator.env.engine, simulator.env.engine.graphicsEngine.renderFrame
 
@@ -195,16 +195,30 @@ for _ in range(6):
     simulator.step(Command(-5.0, 0.0))
 camera = engine.get_sensor("picture").get_cam()
 print("TILT", abs(math.degrees(simulator.car.pitch)), abs(camera.getP(engine.render)))
+
+# On this road some cars are behind a hill at the start. They must not count as visible.
+simulator.reset(load("busy"), 3003)
+engine, draw = simulator.env.engine, simulator.env.engine.graphicsEngine.renderFrame
+draw()
+large = lambda: {car["id"] for car in simulator.visible_cars() if car["pixels"] >= 30}
+labelled = large()
+engine.get_sensor("labels").get_cam().node().clearTagState("land")  # as MetaDrive does it
+draw()
+through_hills = large()
+print("HILLS", len(labelled), len(through_hills), labelled < through_hills)
 simulator.close()
 """
 
 
 @pytest.mark.skipif(not _can_draw(), reason="needs MetaDrive and a screen")
-def test_the_camera_is_level_and_cannot_see_our_orange_frames():
+def test_the_cameras_are_honest():
+    """Level, blind to our orange frames, and without labels for cars behind a hill."""
     done = subprocess.run([launch.python(), "-c", INSIDE_METADRIVE], env=launch.surroundings(),
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     results = dict(line.split(" ", 1) for line in done.stdout.splitlines()
-                   if line.startswith(("FRAMES", "TILT")))
+                   if line.startswith(("FRAMES", "TILT", "HILLS")))
     assert int(results["FRAMES"]) == 0, done.stderr[-2000:]
     car, camera = map(float, results["TILT"].split())
     assert car > 0.5 > 0.25 > camera
+    labelled, through_hills, fewer = results["HILLS"].split()
+    assert fewer == "True" and int(labelled) >= 3, results["HILLS"]

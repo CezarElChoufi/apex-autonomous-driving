@@ -6,18 +6,23 @@ in a phone: a motion sensor, with a small error, measures the tilt and the camer
 it.
 
 For training there is a second, invisible camera that sees every car in a colour of its own.
-It tells which cars can really be seen, and is never used for driving.
+It tells which cars can really be seen, and is never used for driving. MetaDrive raises the
+hills only while drawing, with a small program on the graphics card, and its label camera
+leaves that out. Cars behind a hill would then count as visible, so we put the hills back.
 """
 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
+import metadrive
 import numpy as np
 from metadrive.component.sensors.instance_camera import InstanceCamera
 from metadrive.component.sensors.rgb_camera import RGBCamera
-from metadrive.constants import CamMask
+from metadrive.constants import CameraTagStateKey, CamMask
 from metadrive.obs.observation_base import DummyObservation
+from panda3d.core import RenderState, Shader, ShaderAttrib
 
 from apex.carfinder import FOCAL, FORWARDS, HEIGHT, UP, VIEW, WIDTH
 from apex.interfaces import STEP, Command, Observation
@@ -27,6 +32,8 @@ SMALLEST = 6  # pixels of a car that count as visible
 TILT_ERROR = 0.06  # degrees, of the motion sensor; it changes slowly
 TILT_TIME = 2.0  # s over which that error changes
 JUST_BEFORE_DRAWING = 45  # in the order of MetaDrive's tasks; drawing is number 50
+RAISE_HILLS = Path(metadrive.__file__).parent / "shaders" / "terrain.vert.glsl"
+ALL_BLACK = "#version 330\nout vec4 color;\nvoid main() { color = vec4(0, 0, 0, 1); }\n"
 
 
 class FilmCamera(RGBCamera):
@@ -63,6 +70,8 @@ class CameraSimulator(MetaDriveSimulator):
             camera = self.env.engine.get_sensor(name)
             camera.get_lens().setFov(VIEW, upright)
             camera.track(self.car.origin, (0.0, FORWARDS, UP), (0.0, 0.0, 0.0))
+        if "labels" in self.cameras:
+            self._put_hills_in_front_of_cars()
         self.random = np.random.default_rng([seed, 7])
         self.tilt_error = self.random.normal(0.0, TILT_ERROR)
         if self.film:
@@ -71,6 +80,15 @@ class CameraSimulator(MetaDriveSimulator):
         self.env.engine.taskMgr.add(self._stabilise, "stabilise", sort=JUST_BEFORE_DRAWING)
         self.env.engine.taskMgr.step()
         return observation
+
+    def _put_hills_in_front_of_cars(self) -> None:
+        """Draw the land in the label camera with its real height, and black."""
+        program = Shader.make(Shader.SL_GLSL, RAISE_HILLS.read_text(encoding="utf-8"), ALL_BLACK)
+        # The label camera switches all such programs off with priority 1.
+        black = RenderState.make(ShaderAttrib.make(program), 2)
+        self.env.engine.terrain.mesh_terrain.setTag(CameraTagStateKey.ID, "land")
+        labels = self.env.engine.get_sensor("labels").get_cam().node()
+        labels.setTagState("land", black)
 
     def step(self, command: Command) -> Observation:
         keep = math.exp(-STEP / TILT_TIME)

@@ -46,11 +46,11 @@ quarter.
 
 | Distance | Found by ours | Found by YOLOX-S | Our distance off by | YOLOX-S distance off by |
 |---|---:|---:|---:|---:|
-| 0-15 m | 81% | **90%** | 3% | 21% |
-| 15-30 m | **96%** | 88% | 1% | 12% |
-| 30-50 m | **91%** | 39% | 2% | 7% |
-| 50-80 m | **78%** | 17% | 3% | 8% |
-| 80-120 m | **66%** | 4% | 4% | 3% |
+| 0-15 m | 82% | **90%** | 3% | 21% |
+| 15-30 m | **97%** | 88% | 1% | 12% |
+| 30-50 m | **89%** | 39% | 2% | 7% |
+| 50-80 m | **88%** | 19% | 3% | 8% |
+| 80-120 m | **83%** | 5% | 5% | 3% |
 
 Ours needs about 8 ms per picture, YOLOX-S about 90 ms on the same processor. Ours reported one
 car that was not there in about 100 pictures. YOLOX-S found only 9 cars beyond 80 m, so its
@@ -81,6 +81,7 @@ the camera costs.
 | Test on the laptop: 46% of the cars 50-80 m away found, instead of about 80% | Computers without a graphics card draw the sun's shadows wrongly, so the network had only seen dark roads | Switch those shadows off, and vary the light in training |
 | Replaying drives: tracked cars typically 1.6 m from where they really were, and mostly too near while speeding up | The car's nose dips and rises by up to 1°, and the camera with it | Stabilise the picture with the motion sensor, as phones do, and train on such pictures: 0.7 m on the same road |
 | Thinking about the live view | The orange frames drawn for people were also visible to the car's own camera, so its network could have cheated | Hide them from all sensors, with a test |
+| Camera check on the laptop: only 55% found at 50-80 m, and 50% on the development computer too | The camera that makes the labels looked through hills. 9% of the cars in the training labels could not be seen by anyone | Draw the hills for that camera too, correct all labels, train again, and test it. The network sees about as well as before, but now the marks are fair: 88% at 50-80 m instead of 78% |
 | Replaying drives | A third of the reported cars were not there, or in the wrong place | Demand more certainty, and more pictures before believing in a car |
 
 ## Known limits
@@ -91,6 +92,8 @@ the camera costs.
   by day and in good weather. It would not work on real pictures. The tests on real footage
   are in [Milestone 3b](milestone-3b.md).
 - **Cars that are cut off at the edge of the picture** are found less often.
+- **Cars mostly hidden behind another car** are rarely found. In a queue, our car knows the one
+  in front but not the ones before it.
 
 ## Do it yourself
 
