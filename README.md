@@ -29,7 +29,9 @@ of 200 and crashes 3 times.
 **Newest part: [driving by camera](docs/milestone-6b.md).** In the 3D world the car can see the
 cars ahead with its own camera and a small neural network trained in this project. On roads it
 was not trained on, the network finds 89% of the cars 30-50 m away, against 39% for the
-ready-made YOLOX-S. The final test of the whole car, on 80 new drives, is still to come.
+ready-made YOLOX-S. In its first exam the car passed 65 of 80 drives and caused one collision. The
+reason was looked for and a blind corner beside the front bumper closed; the second exam, on
+80 new drives, is still to come.
 
 **What does not work well:** in the 3D world, the car takes very tight bends slightly too fast
 for comfort, which is why 17 drives did not pass. At busy roundabouts it sometimes waits too

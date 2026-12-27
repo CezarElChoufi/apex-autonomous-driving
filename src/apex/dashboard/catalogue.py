@@ -62,7 +62,7 @@ ROAD_SENSORS = SENSORS | {
     "normal-raw": "Normal, but without our tracking",
     "poor-raw": "Poor, and without our tracking",
 }
-CAMERA = {"camera": "Our own camera and network, for everything ahead"}
+CAMERA = {"camera": "Our own camera and network, for the cars ahead"}
 KINDS = {
     "road": Kind(
         "Road and motorway", scenario_names, load_scenario, ROAD_DRIVERS, ROAD_SENSORS,

@@ -222,3 +222,52 @@ def test_the_cameras_are_honest():
     assert car > 0.5 > 0.25 > camera
     labelled, through_hills, fewer = results["HILLS"].split()
     assert fewer == "True" and int(labelled) >= 3, results["HILLS"]
+
+
+WHO_SEES_WHAT = """
+from dataclasses import replace
+from types import SimpleNamespace
+from apex.carfinder import FoundCar
+from apex.interfaces import DetectedVehicle
+from apex.sensors import SENSORS
+from apex.world3d.eyes import CameraSuite
+
+class Camera:
+    def __init__(self, cars): self.cars = cars
+    def picture(self): return None
+    def find(self, picture): return [FoundCar(x, y, 0.0, 0.02, 0.9) for x, y in self.cars]
+
+perfect = replace(SENSORS["normal"], missed_near=0.0, missed_far=0.0, false_alarms=0.0)
+state = SimpleNamespace(speed=10.0, sideways_speed=0.0)
+corner, ahead = (5.5, 4.0), (30.0, 0.0)
+for name, car, found in (("corner_not_found", corner, False), ("corner_found", corner, True),
+                         ("ahead_not_found", ahead, False), ("ahead_found", ahead, True),
+                         ("beside", (0.0, 4.0), False)):
+    camera = Camera([car] if found else [])
+    suite = CameraSuite(perfect, 1, camera, camera)
+    truth = SimpleNamespace(vehicles=(DetectedVehicle(1, *car, 10.0, 0.0, 0.0),))
+    times = {len(suite._detect(truth, state)) for _ in range(100)}
+    print("SEES", name, *sorted(times))
+"""
+
+
+def _has_metadrive() -> bool:
+    try:
+        return bool(launch.python())
+    except ValueError:
+        return False
+
+
+@pytest.mark.skipif(not _has_metadrive(), reason="needs MetaDrive")
+def test_no_car_is_invisible_to_all_sensors_and_none_is_seen_twice():
+    done = subprocess.run([launch.python(), "-c", WHO_SEES_WHAT], env=launch.surroundings(),
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    sees = dict(line.split(" ", 2)[1:] for line in done.stdout.splitlines()
+                if line.startswith("SEES"))
+    assert sees == {
+        "corner_not_found": "1",  # next to our front bumper, cut off by the picture's edge
+        "corner_found": "1",
+        "ahead_not_found": "0",  # the camera must find it alone; the other sensors do not help
+        "ahead_found": "1",
+        "beside": "1",
+    }, done.stderr[-2000:]

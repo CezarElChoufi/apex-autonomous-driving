@@ -29,14 +29,15 @@ Ours does only one job, so it can be small: about 700,000 numbers instead of 9 m
    with its doubt. The tracking works out from many pictures how fast the cars move,
    because a single picture cannot show that. Planning and control are unchanged.
 
-## Four separate sets of roads
+## Separate sets of roads
 
 | Used for | Roads (random seeds) |
 |---|---|
 | Training | 1000 and up |
 | Testing the network | 3000-3099 |
 | Adjusting the tracking to the camera | 3100-3199 |
-| Final test of the whole car | 300-319 |
+| First exam of the whole car, afterwards used to find the mistake | 300-319 |
+| Second exam of the whole car | 400-419 |
 
 ## The network alone
 
@@ -63,16 +64,42 @@ road, as in Milestone 3b.
 
 ## The whole car
 
-**The final test has not been done yet.** On six roads of the tuning set, with up to 20 other
-cars, all six drives passed. That is encouraging, but only new roads count. The test: roads
-300-319 in all four scenarios, 80 drives, with the limits of
+The test: 80 drives on new roads in all four scenarios, with the limits of
 [Milestone 6](milestone-6.md). The same roads are driven with simulated sensors, to see what
 the camera costs.
 
-| Roads 300-319, 80 drives | Passed | Collisions |
+| 80 drives each | Roads | Passed | Collisions |
+|---|---|---:|---:|
+| Simulated sensors | 300-319 | 68 | 0 |
+| Our camera and network, first exam | 300-319 | 65 | **1** |
+| Simulated sensors | 400-419 | 75 | 0 |
+| Our camera and network, second exam | 400-419 | not tested yet | |
+
+The first exam ended with a collision. Looking for the reason led to a blind corner, described
+below. Because roads 300-319 were used for that, they cannot serve as a test any more: the
+second exam uses new ones.
+
+### The blind corner
+
+The camera was responsible for every car up to 42° to either side, and all other sensors were
+ignored there. But a car next to our front bumper, 6 m ahead and one lane across, is at 35°,
+where the edge of the picture cuts it off. Of close cars that are wholly in the picture, the
+network finds 93%; of those cut off, 51%. So a car could disappear at the worst place: our car
+then guessed where it was, or forgot it and changed lanes.
+
+Now the corner sensors are responsible for every car that is not wholly in the picture, as
+the overlapping sensors of real cars are. What this changed:
+
+| Test | Before | After |
 |---|---:|---:|
-| Simulated sensors | 68 | 0 |
-| Our camera and network | not tested yet | |
+| 300 drives with an imitated camera that misses cars as often as the real one: collisions | 5 | 0 |
+| Road 303 in dense traffic with the real camera: hardest braking in the first 17 s | 6.9 m/s² | 2.8 m/s² |
+
+The fix does not make the car smoother. Before and after it, about one drive in twelve with the
+imitated camera brakes harder than allowed.
+
+The imitation exaggerates: it loses cars for longer than the real camera does. In 11 drives
+with the real camera, a car at that corner was unknown for only 1% of the time.
 
 ## What testing found
 
@@ -86,12 +113,11 @@ the camera costs.
 
 ## Known limits
 
-- **Only the view ahead comes from the camera.** Cars beside and behind us, our own motion
-  and the lanes still come from simulated sensors.
+- **Only the view ahead comes from the camera.** Cars beside and behind us, cars cut off by the
+  edge of the picture, our own motion and the lanes still come from simulated sensors.
 - **One simulated world.** The network has only seen MetaDrive's roads and its few car models,
   by day and in good weather. It would not work on real pictures. The tests on real footage
   are in [Milestone 3b](milestone-3b.md).
-- **Cars that are cut off at the edge of the picture** are found less often.
 - **Cars mostly hidden behind another car** are rarely found. In a queue, our car knows the one
   in front but not the ones before it.
 
@@ -104,5 +130,5 @@ python -m apex train-camera                            # a few hours
 python -m apex test-camera --compare                   # against YOLOX-S
 python -m apex drive3d traffic --sensors camera --window
 python -m apex drive3d traffic --sensors camera --video
-python -m apex evaluate3d --first-seed 300 --sensors camera   # the final test; can be interrupted
+python -m apex evaluate3d --first-seed 400 --sensors camera   # the final test; can be interrupted
 ```

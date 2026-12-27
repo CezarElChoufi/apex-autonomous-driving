@@ -1,8 +1,9 @@
 """Lets our car see with its own camera instead of simulated sensors.
 
-Everything in front of the car comes from the camera picture and our network. Cars beside
-and behind us are outside the picture; they still come from the simulated sensors, like the
-corner radars of a real car.
+Every car that is wholly in the picture comes from the camera and our network. Cars beside and
+behind us still come from the simulated sensors, like the corner radars of a real car. So do
+cars that the edge of the picture cuts off: the network finds only half of those, and a car
+next to our front bumper is one of them. Changing lanes without seeing it means a crash.
 """
 
 from __future__ import annotations
@@ -11,13 +12,15 @@ import math
 
 import cv2
 
-from apex.carfinder import CarFinder, FoundCar, annotate
+from apex.carfinder import VIEW, CarFinder, FoundCar, annotate
 from apex.interfaces import Observation, VehicleState
 from apex.sensors import Detection, SensorQuality, SensorSuite
 from apex.world3d.backend import Window3D
 from apex.world3d.camera import CameraSimulator
 
-IN_PICTURE = math.radians(42)  # to either side; slightly less than the camera's view
+EDGE = math.radians(VIEW / 2)  # of the picture, to either side
+HALF_A_CAR = 2.4  # m
+SAME_CAR = 3.0  # m; two readings closer than this are of one car, as lanes are 4 m apart
 
 # The network states how wrong its distance may be. On roads it does not know it is too sure
 # of itself, so its doubt is increased by this factor.
@@ -41,9 +44,22 @@ class CameraSuite(SensorSuite):
 
     def _detect(self, truth: Observation, state: VehicleState) -> tuple[Detection, ...]:
         around = [reading for reading in super()._detect(truth, state)
-                  if abs(math.remainder(reading.angle, 2 * math.pi)) > IN_PICTURE]
+                  if not wholly_in_picture(reading)]
         self.found = self.finder.find(self.simulator.picture())
-        return (*around, *(as_reading(car) for car in self.found))
+        ahead = [as_reading(car) for car in self.found]
+        return (*around, *(reading for reading in ahead
+                           if all(_apart(reading, other) > SAME_CAR for other in around)))
+
+
+def wholly_in_picture(reading: Detection) -> bool:
+    turned = abs(math.remainder(reading.angle, 2 * math.pi))
+    return turned + math.atan2(HALF_A_CAR, reading.distance) < EDGE
+
+
+def _apart(one: Detection, other: Detection) -> float:
+    """Distance between two readings, by the law of cosines."""
+    return math.sqrt(max(0.0, one.distance**2 + other.distance**2 - 2 * one.distance
+                         * other.distance * math.cos(one.angle - other.angle)))
 
 
 def as_reading(car: FoundCar) -> Detection:
