@@ -82,9 +82,10 @@ class Tracker:
     ACCELERATION_FADES = 1.0  # s; braking and accelerating do not last for ever
 
     def __init__(self, reflection_drift: float, jerk: float = 30.0,
-                 confirm_after: int = CONFIRM_AFTER):
+                 jerk_across: float = JERK_ACROSS, confirm_after: int = CONFIRM_AFTER):
         self.reflection_drift = reflection_drift  # m along a car's body, see SensorQuality
         self.jerk = jerk  # how abruptly we let cars change their acceleration
+        self.jerk_across = jerk_across  # and how abruptly they may swerve
         self.confirm_after = confirm_after
         self.state = np.zeros((0, 6))
         self.covariance = np.zeros((0, 6, 6))
@@ -118,12 +119,13 @@ class Tracker:
         view[:, 0, 0] = view[:, 1, 1] = 1.0
         view[:, 2, 2:4] = towards
 
-        tracks, found = self._match(measured, noise, view)
+        sure = np.array([d.sure for d in detections], bool)
+        tracks, found = self._match(measured, noise, view, sure)
         self._correct(tracks, measured[found], noise[found], view[found])
         self.missed += 1
         self.missed[tracks] = 0
         self.hits[tracks] += 1
-        unused = np.setdiff1d(np.arange(len(detections)), found)
+        unused = np.setdiff1d(np.flatnonzero(sure), found)
         self._start(measured[unused], towards[unused], noise[unused], velocity)
         keep = self.missed < np.where(self.confirmed, self.GIVE_UP_AFTER, self.confirm_after)
         self._select(keep)
@@ -144,7 +146,7 @@ class Tracker:
         along = _directions(self.state[:, 2:4])
         across = np.column_stack([-along[:, 1], along[:, 0]])
         jerk = (self.jerk * along[:, :, None] * along[:, None, :]
-                + self.JERK_ACROSS * across[:, :, None] * across[:, None, :])
+                + self.jerk_across * across[:, :, None] * across[:, None, :])
         added = np.einsum("ij,nkl->nikjl", self.spread, jerk).reshape(-1, 6, 6)
         self.covariance = self.motion @ self.covariance @ self.motion.T + added
 
@@ -164,8 +166,13 @@ class Tracker:
         noise[:, 2, 2] = closing_error**2
         return noise
 
-    def _match(self, measured, noise, view) -> tuple[np.ndarray, np.ndarray]:
-        """Pair tracks with detections, best fit first."""
+    def _match(self, measured, noise, view, sure) -> tuple[np.ndarray, np.ndarray]:
+        """Pair tracks with detections, best fit first.
+
+        Unsure detections come last, and only for cars that we already believe in. (This idea
+        is known as ByteTrack.) Without them, a car that the camera recognises badly for two
+        seconds would be forgotten although it is right in front of us.
+        """
         if not len(self.state) or not len(measured):
             return np.zeros(0, int), np.zeros(0, int)
         surprise = measured[None] - np.einsum("mij,nj->nmi", view, self.state)
@@ -173,10 +180,15 @@ class Tracker:
         fit = np.einsum("nmi,nmi->nm", surprise,
                         np.linalg.solve(expected, surprise[..., None])[..., 0])
         fit = fit + 4.0 * ~self.confirmed[:, None]  # prefer tracks we already believe
+        unsure = np.where(self.confirmed[:, None] & ~sure, fit, np.inf)
+        fit[:, ~sure] = np.inf
         pairs = []
-        while (best := np.unravel_index(np.argmin(fit), fit.shape)) and fit[best] < self.GATE:
-            pairs.append(best)
-            fit[best[0], :] = fit[:, best[1]] = np.inf
+        for candidates in (fit, unsure):
+            candidates[[track for track, _ in pairs], :] = np.inf
+            while (best := np.unravel_index(np.argmin(candidates), fit.shape)) and (
+                    candidates[best] < self.GATE):
+                pairs.append(best)
+                candidates[best[0], :] = candidates[:, best[1]] = np.inf
         tracks, found = np.array(pairs, int).reshape(-1, 2).T
         return tracks, found
 

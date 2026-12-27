@@ -14,6 +14,8 @@ from apex.learning.pictures import open_up
 from apex.vision import CarDetector
 
 DISTANCES = ((0, 15), (15, 30), (30, 50), (50, 80), (80, 120))  # m
+IN_OUR_WAY = "in our way"  # cars close ahead, the most dangerous ones; also counted above
+WAY_LENGTH, WAY_HALF_WIDTH = 17.0, 1.5  # m
 CAMERA_HEIGHT = 1.44  # m above the road
 SMALLEST = 12  # visible pixels of a car that has to be found
 EDGE = math.radians(VIEW / 2 - 3)  # beyond this angle a car is cut off by the picture's edge
@@ -45,7 +47,7 @@ def test(look, pictures: list[np.ndarray], cars: list[list[dict]]) -> tuple[dict
 
     Returns marks per distance, wrong answers per picture, and ms per picture.
     """
-    marks = {limits: Marks() for limits in DISTANCES}
+    marks = {limits: Marks() for limits in (*DISTANCES, IN_OUR_WAY)}
     wrong, times = 0, []
     for compressed, there in zip(pictures, cars):
         picture = open_up(compressed)
@@ -60,7 +62,8 @@ def test(look, pictures: list[np.ndarray], cars: list[list[dict]]) -> tuple[dict
             if car["pixels"] < SMALLEST or abs(math.atan2(car["y"], car["x"])) > EDGE:
                 continue  # hardly visible: finding it is welcome but not expected
             for limits, mark in marks.items():
-                if limits[0] <= car["x"] < limits[1]:
+                if (car["x"] < WAY_LENGTH and abs(car["y"]) < WAY_HALF_WIDTH
+                        if limits == IN_OUR_WAY else limits[0] <= car["x"] < limits[1]):
                     mark.there += 1
                     if best is not None:
                         off = (answers[best].x - car["x"]) / car["x"]
@@ -97,11 +100,12 @@ def print_marks(name: str, result: tuple[dict, float, float]) -> None:
     print(f"{name}: {wrong:.2f} wrong answers per picture, {milliseconds:.0f} ms per picture")
     print(f"  {'distance':<12}{'found':>16}{'well placed':>13}{'distance off by':>18}"
           f"{'sideways off by':>18}")
-    for (near, far), mark in marks.items():
+    for limits, mark in marks.items():
         if not mark.there:
             continue
         cells = f"{mark.found}/{mark.there} = {mark.found / mark.there:.0%}"
-        line = f"  {f'{near}-{far} m':<12}{cells:>16}{mark.placed / mark.there:>13.0%}"
+        name = limits if limits == IN_OUR_WAY else f"{limits[0]}-{limits[1]} m"
+        line = f"  {name:<12}{cells:>16}{mark.placed / mark.there:>13.0%}"
         if mark.found:
             line += (f"{np.median(np.abs(mark.distance_errors)):>18.1%}"
                      f"{np.median(np.abs(mark.sideways_errors)):>16.2f} m")

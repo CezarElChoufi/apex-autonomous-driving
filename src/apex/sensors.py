@@ -74,6 +74,7 @@ class Detection:
     distance_error: float  # standard deviations
     angle_error: float
     closing_error: float
+    sure: bool = True  # if not, it can confirm a car we know, but not reveal a new one
 
 
 @dataclass(frozen=True)

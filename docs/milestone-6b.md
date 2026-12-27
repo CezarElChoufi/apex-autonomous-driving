@@ -18,7 +18,9 @@ Ours does only one job, so it can be small: about 700,000 numbers instead of 9 m
 1. **Pictures without hand labelling** (`world3d/pictures.py`). Our driver drives along
    random roads in the 3D world and the camera takes a picture twice per second. A second,
    invisible camera sees every car in a colour of its own. So the simulator knows exactly
-   which cars can be seen, even if only a corner sticks out, and where they are.
+   which cars can be seen, even if only a corner sticks out, and where they are. For every
+   second picture, another car is put close in front of us, because our driver never gets
+   that close by itself.
 2. **The network** (`learning/network.py`). It looks at the whole picture at once and answers
    for every patch of 4 by 4 pixels: is this the middle of a car, how far away is it, which
    way does it point, **and how sure am I?**
@@ -41,20 +43,25 @@ Ours does only one job, so it can be small: about 700,000 numbers instead of 9 m
 
 ## The network alone
 
-Tested on 350 pictures of roads it was never trained on. *Found* means that it reported
+Tested on 590 pictures of roads it was never trained on. *Found* means that it reported
 something in the right direction, *well placed* that the distance was also right to within a
 quarter.
 
 | Distance | Found by ours | Found by YOLOX-S | Our distance off by | YOLOX-S distance off by |
 |---|---:|---:|---:|---:|
-| 0-15 m | 82% | **90%** | 3% | 21% |
-| 15-30 m | **97%** | 88% | 1% | 12% |
-| 30-50 m | **89%** | 39% | 2% | 7% |
-| 50-80 m | **88%** | 19% | 3% | 8% |
-| 80-120 m | **83%** | 5% | 5% | 3% |
+| 0-15 m | 93% | **94%** | 2% | 20% |
+| 15-30 m | **96%** | 86% | 1% | 12% |
+| 30-50 m | **90%** | 44% | 2% | 8% |
+| 50-80 m | **90%** | 16% | 3% | 8% |
+| 80-120 m | **79%** | 3% | 4% | 3% |
+| Straight ahead, up to 17 m | 96% | **100%** | 1% | 19% |
 
-Ours needs about 8 ms per picture, YOLOX-S about 90 ms on the same processor. Ours reported one
-car that was not there in about 100 pictures. YOLOX-S found only 9 cars beyond 80 m, so its
+The last row is the most dangerous case and was missing until the first exam ended with a
+crash. The network before that found only 58% of these cars, and only 29% at the right
+distance. YOLOX-S found all of them even then.
+
+Ours needs about 8 ms per picture, YOLOX-S about 90 ms on the same processor. Ours reported three
+cars that were not there in about 100 pictures. YOLOX-S found only 9 cars beyond 80 m, so its
 distance error there says little. The comparison is not completely fair:
 YOLOX-S has never seen pictures from this 3D world. But training for the job is exactly what
 one would do in practice.
@@ -75,13 +82,38 @@ the camera costs.
 | Simulated sensors | 400-419 | 75 | 0 |
 | Our camera and network, second exam | 400-419 | not tested yet | |
 
-The first exam ended with a collision. Looking for the reason led to a blind corner, described
-below. Because roads 300-319 were used for that, they cannot serve as a test any more: the
-second exam uses new ones.
+The first exam ended with a collision. Because roads 300-319 were then used to look for the
+reason, they cannot serve as a test any more: the second exam uses new ones.
+
+### Why it crashed
+
+The crash was on road 304 with ramps, after 12 seconds. The same road was driven again on the
+development computer with everything recorded. There was no crash there, but almost one:
+
+1. A car swerves into our lane, 11 m in front of us, and stops its sideways movement there.
+2. The network sees it, but is unsure for two seconds (0.13 to 0.48, and 0.5 was needed).
+   **Of 3,282 training pictures, only 2 showed a car straight ahead within 12 m**, because the
+   pictures were made by our own careful driver, who never gets that close.
+3. The tracker lets the car glide on to the left in its mind, and refuses the few right
+   answers as impossible. It then forgets the car.
+4. For two seconds our car knows nothing of the car right in front of it, and accelerates.
+
+The test of the network had not shown this either: it had no such picture. Three changes:
+
+| Change | What it does |
+|---|---|
+| Staged pictures | After every picture, another car is put close in front of us for one more. This is done for training and for testing |
+| Faint answers | An unsure answer cannot reveal a new car, but it keeps a car that we already know (the idea of ByteTrack) |
+| The tracker expects swerving | It was tuned in the 2D world, where cars change lanes gently |
+
+Replaying the recorded seconds shows that the last two are only good together: with neither,
+or with only one of them, the car in front is lost for almost two seconds; with both, never.
+These seconds are now one of the tests.
 
 ### The blind corner
 
-The camera was responsible for every car up to 42° to either side, and all other sensors were
+This was found first, and for a while it was thought to be the reason. It was not: road 304
+goes exactly the same with and without the fix. But it was a real weakness. The camera was responsible for every car up to 42° to either side, and all other sensors were
 ignored there. But a car next to our front bumper, 6 m ahead and one lane across, is at 35°,
 where the edge of the picture cuts it off. Of close cars that are wholly in the picture, the
 network finds 93%; of those cut off, 51%. So a car could disappear at the worst place: our car
@@ -95,8 +127,8 @@ the overlapping sensors of real cars are. What this changed:
 | 300 drives with an imitated camera that misses cars as often as the real one: collisions | 5 | 0 |
 | Road 303 in dense traffic with the real camera: hardest braking in the first 17 s | 6.9 m/s² | 2.8 m/s² |
 
-The fix does not make the car smoother. Before and after it, about one drive in twelve with the
-imitated camera brakes harder than allowed.
+This fix does not make the car smoother: before it, 24 of these 300 drives braked harder than
+allowed, and after it 27. With the changes above added, it is 20, still without a collision.
 
 The imitation exaggerates: it loses cars for longer than the real camera does. In 11 drives
 with the real camera, a car at that corner was unknown for only 1% of the time.
@@ -108,7 +140,7 @@ with the real camera, a car at that corner was unknown for only 1% of the time.
 | Test on the laptop: 46% of the cars 50-80 m away found, instead of about 80% | Computers without a graphics card draw the sun's shadows wrongly, so the network had only seen dark roads | Switch those shadows off, and vary the light in training |
 | Replaying drives: tracked cars typically 1.6 m from where they really were, and mostly too near while speeding up | The car's nose dips and rises by up to 1°, and the camera with it | Stabilise the picture with the motion sensor, as phones do, and train on such pictures: 0.7 m on the same road |
 | Thinking about the live view | The orange frames drawn for people were also visible to the car's own camera, so its network could have cheated | Hide them from all sensors, with a test |
-| Camera check on the laptop: only 55% found at 50-80 m, and 50% on the development computer too | The camera that makes the labels looked through hills. 9% of the cars in the training labels could not be seen by anyone | Draw the hills for that camera too, correct all labels, train again, and test it. The network sees about as well as before, but now the marks are fair: 88% at 50-80 m instead of 78% |
+| Camera check on the laptop: only 55% found at 50-80 m, and 50% on the development computer too | The camera that makes the labels looked through hills. 9% of the cars in the training labels could not be seen by anyone | Draw the hills for that camera too, correct all labels, train again, and test it. The network saw about as well as before, but the marks became fair: 88% at 50-80 m instead of 78% |
 | Replaying drives | A third of the reported cars were not there, or in the wrong place | Demand more certainty, and more pictures before believing in a car |
 
 ## Known limits

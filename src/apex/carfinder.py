@@ -25,6 +25,7 @@ INCLUDED = MODELS / "cars.onnx"  # comes with the project
 TRAINED_HERE = MODELS / "own.onnx"  # made by `python -m apex train-camera`, used if it exists
 
 PATCH = 4  # pixels
+SURE = 0.5  # score from which an answer counts
 ANSWERS = 7  # per patch: car or not, exact place (2), distance, doubt, heading (2)
 USUAL_DISTANCE = 30.0  # m; the network answers relative to this
 SAME_CAR = 2.5  # m; two answers closer than this are about one car
@@ -44,7 +45,7 @@ def best_model() -> Path:
 
 
 class CarFinder:
-    def __init__(self, model: Path, least_score: float = 0.5):
+    def __init__(self, model: Path, least_score: float = SURE):
         self.network = cv2.dnn.readNet(str(model))
         self.least_score = least_score
 

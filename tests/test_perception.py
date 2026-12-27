@@ -1,7 +1,9 @@
 """The virtual sensors, the tracker and the lane map."""
 
+import json
 import math
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,7 +11,7 @@ import pytest
 from apex.driver import bend_speed_limit
 from apex.evaluation import PerceptionScore
 from apex.interfaces import STEP, Command, DetectedVehicle, Lane
-from apex.perception import LaneMap, Odometry, Perception, Tracker
+from apex.perception import LaneMap, Odometry, Perception, Surroundings, Tracker
 from apex.scenario import load_scenario
 from apex.sensors import SENSORS, Detection, OwnMotion, SensorSuite, visible
 from apex.simulator import HighwaySimulator
@@ -94,6 +96,41 @@ def test_tracker_keeps_the_same_identity_through_missed_readings():
             seen.append((*ids, round(state[0, 0] - 30.0 - i, 1)))
     assert {entry[0] for entry in seen} == {1}
     assert max(abs(error) for _, error in seen) < 0.5
+
+
+def test_unsure_readings_keep_a_known_car_but_never_reveal_a_new_one():
+    tracker = Tracker(NORMAL.reflection_drift)
+    for step in range(60):
+        readings = (echo(20.0, 0.0), replace(echo(40.0, 4.0), sure=False))
+        if step >= 10:
+            readings = tuple(replace(reading, sure=False) for reading in readings)
+        tracker.update(readings, np.zeros(2), 0.0, np.zeros(2))
+    ids, state, _ = tracker.predicted(0.0)
+    assert len(ids) == 1 and abs(state[0, 0] - 20.0) < 1.0
+
+
+@pytest.mark.parametrize(("swerve", "faint", "lost"), (
+    (3.0, False, True), (3.0, True, True), (30.0, False, True), (30.0, True, False)))
+def test_the_car_of_the_first_camera_crash_is_not_lost(swerve, faint, lost):
+    """Four seconds recorded on that road (ramps, 304).
+
+    A car swerves right in front of us and stops the movement there. The network, trained at
+    that time without such pictures, is unsure about it for two seconds.
+    """
+    steps = json.loads((Path(__file__).parent / "recorded" / "ramps_304.json").read_text())
+    around = Surroundings(2.6, Tracker(NORMAL.reflection_drift, jerk=10.0, jerk_across=swerve,
+                                       confirm_after=5))
+    unknown = 0
+    for i, step in enumerate(steps):
+        around.move(OwnMotion(*step["own"]))
+        around.measure(tuple(
+            Detection(math.hypot(x, y), math.atan2(y, x), 0.0,
+                      max(0.4, 1.5 * doubt * math.hypot(x, y)), 0.008, 12.0, sure=score >= 0.5)
+            for x, y, doubt, score in step["answers"] if faint or score >= 0.5))
+        x, y = step["car"]
+        unknown += i > 10 and all(
+            math.hypot(car.x - x, car.y - y) > 3.0 for car in around.vehicles())
+    assert (unknown > 20) == lost and (lost or unknown == 0), f"lost for {unknown * STEP:.2f} s"
 
 
 def test_single_false_alarms_are_not_believed():

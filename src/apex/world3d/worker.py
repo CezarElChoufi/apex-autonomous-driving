@@ -15,7 +15,7 @@ from apex.loop import drive
 from apex.sensors import SensorSuite
 from apex.world3d.backend import MetaDriveSimulator, Window3D
 from apex.world3d.camera import CameraSimulator
-from apex.world3d.eyes import CameraSuite, CameraWindow
+from apex.world3d.eyes import FAINT, CameraSuite, CameraWindow
 from apex.world3d.scenarios import World3DScenario
 
 CAMERA = "camera"  # instead of a quality of simulated sensors
@@ -38,7 +38,7 @@ def main(request_file: str, answer_file: str) -> None:
         window = CameraWindow(simulator, eyes) if by_camera else Window3D(simulator)
 
     def camera_suite(quality, seed):
-        eyes.append(CameraSuite(quality, seed, simulator, CarFinder(Path(request["model"]))))
+        eyes.append(CameraSuite(quality, seed, simulator, CarFinder(Path(request["model"]), least_score=FAINT)))
         return eyes[-1]
 
     try:

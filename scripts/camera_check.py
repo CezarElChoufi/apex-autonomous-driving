@@ -31,7 +31,7 @@ SEED = 3003  # a road that the network was not trained on
 PICTURES, EVERY = 75, 4  # steps between two pictures
 # Share of the cars that the included network finds in these pictures on the computer where it
 # was developed, and how much less is still accepted.
-EXPECTED = {(0, 30): 0.98, (30, 50): 0.67, (50, 80): 0.81}
+EXPECTED = {(0, 30): 1.00, (30, 50): 0.70, (50, 80): 0.89}
 TOLERANCE = 0.10
 REAL_TIME, HALF_SPEED = 50.0, 100.0  # ms per step; set before the first test on the laptop
 LONGEST = 60.0  # s to spend on measuring the time

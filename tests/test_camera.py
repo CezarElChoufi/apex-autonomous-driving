@@ -271,3 +271,21 @@ def test_no_car_is_invisible_to_all_sensors_and_none_is_seen_twice():
         "ahead_found": "1",
         "beside": "1",
     }, done.stderr[-2000:]
+
+
+@pytest.mark.skipif(not _can_draw(), reason="needs MetaDrive and a screen")
+def test_staged_pictures_show_a_car_right_in_front(tmp_path):
+    """Our careful driver never gets that close, so the network would not learn it."""
+    assert launch.make_pictures(tmp_path, 1500, 8) == 0
+    records = json.loads((tmp_path / "1500.json").read_text())
+    assert len(records) == 8 and all((tmp_path / r["picture"]).is_file() for r in records)
+    staged = [r for r in records if "close" in r["picture"]]
+    normal = [r for r in records if "close" not in r["picture"]]
+
+    def in_front(record: dict) -> set[int]:
+        return {car["id"] for car in record["cars"]
+                if car["x"] < 22.0 and abs(car["y"]) < 2.5 and car["pixels"] > 100}
+
+    assert staged and all(in_front(record) for record in staged)
+    # Afterwards the car is back in its place.
+    assert not any(in_front(record) for record in normal)
