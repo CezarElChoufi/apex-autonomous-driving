@@ -289,3 +289,38 @@ def test_staged_pictures_show_a_car_right_in_front(tmp_path):
     assert staged and all(in_front(record) for record in staged)
     # Afterwards the car is back in its place.
     assert not any(in_front(record) for record in normal)
+
+
+SHOWREEL = """
+import sys, tomllib
+from dataclasses import replace
+from pathlib import Path
+from apex.carfinder import INCLUDED
+from apex.world3d import scenarios, showreel
+config, video, limit = Path(sys.argv[1]), Path(sys.argv[2]), float(sys.argv[3])
+real = scenarios.load
+showreel.load = lambda name: replace(real(name), time_limit=limit)
+showreel.main(str(config), str(INCLUDED), str(video))
+"""
+
+
+@pytest.mark.skipif(not _can_draw(), reason="needs MetaDrive and a screen")
+@pytest.mark.parametrize(("time_limit", "works"), ((5.0, True), (0.5, False)))
+def test_showreel_is_made_only_if_the_scene_happens(tmp_path, time_limit, works):
+    """A drive that ends early, for example with a crash, must not get a caption like this."""
+    config, video = tmp_path / "reel.toml", tmp_path / "reel.mp4"
+    config.write_text("""
+        scenes = [{scenario = "traffic", seed = 3100, from = 0.4, to = 0.8, caption = ["Look"]}]
+        ending = [{big = "0", small = "collisions"}]
+    """, encoding="utf-8")
+    done = subprocess.run([launch.python(), "-c", SHOWREEL, config, video, str(time_limit)],
+                          env=launch.surroundings(), capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+    assert video.is_file() == works, done.stderr[-2000:]
+    if works:
+        film = cv2.VideoCapture(str(video))
+        assert (film.get(cv2.CAP_PROP_FRAME_WIDTH), film.get(cv2.CAP_PROP_FRAME_HEIGHT)) == (
+            1080, 1350)
+        assert film.get(cv2.CAP_PROP_FRAME_COUNT) == 9 + 80  # the scene and the ending
+    else:
+        assert "before the scene was over" in done.stderr

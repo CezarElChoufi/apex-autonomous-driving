@@ -44,6 +44,20 @@ def add_commands(commands, results: Path, first_seed: int) -> None:
     command.set_defaults(action=lambda args: _evaluate(args, results))
 
 
+    command = commands.add_parser("showreel", help="make a short upright video for social media")
+    command.set_defaults(action=lambda args: _showreel(results))
+
+
+def _showreel(results: Path) -> int:
+    video = results / "videos" / "showreel.mp4"
+    print("=== APEX: making the upright video. This takes several minutes ===", flush=True)
+    code = launch.make_showreel(video)
+    if code == 0:
+        print(f"Video saved to {video.relative_to(results.parent)}")
+    print(f"=== RESULT: {'DONE' if code == 0 else 'NO VIDEO'} ===")
+    return code
+
+
 def _add_options(command: argparse.ArgumentParser) -> None:
     command.add_argument("--driver", choices=DRIVERS, default="traffic")
     command.add_argument("--sensors", choices=(*SENSORS, "camera"), default="normal",

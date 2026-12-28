@@ -52,6 +52,13 @@ def make_pictures(folder: Path, first_road: int, pictures: int) -> int:
                            str(pictures)], cwd=PROJECT, env=surroundings()).returncode
 
 
+def make_showreel(video: Path) -> int:
+    """Make the short upright video that `configs/showreel.toml` describes."""
+    return subprocess.run([python(), "-m", "apex.world3d.showreel",
+                           PROJECT / "configs" / "showreel.toml", best_model(), video],
+                          cwd=PROJECT, env=surroundings()).returncode
+
+
 def execute(scenario: World3DScenario, seed: int, driver_name: str = "traffic",
             sensors: str = "normal", tracking: bool = True, window: bool = False,
             video: Path | None = None, title: str = "APEX Autonomous") -> Run3D:

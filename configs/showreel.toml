@@ -1,0 +1,29 @@
+# The short upright video for social media: python -m apex showreel
+# Every word in it can be changed here. Times are seconds since the start of the drive.
+
+[[scenes]]
+scenario = "traffic"
+seed = 400
+from = 21.5
+to = 32.5
+caption = ["It sees the cars ahead by camera,", "waits for a gap, then overtakes."]
+
+[[scenes]]
+scenario = "ramps"
+seed = 304
+from = 3.8
+to = 9.8
+caption = ["Cut off by another car: here it", "once crashed. Now it brakes in time."]
+
+# Results of the second exam by camera, see docs/milestone-6b.md
+[[ending]]
+big = "80"
+small = "test drives on new roads"
+
+[[ending]]
+big = "73"
+small = "within every safety and comfort limit"
+
+[[ending]]
+big = "0"
+small = "collisions"

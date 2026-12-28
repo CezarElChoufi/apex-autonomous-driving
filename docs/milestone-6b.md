@@ -184,5 +184,11 @@ python -m apex train-camera                            # a few hours
 python -m apex test-camera --compare                   # against YOLOX-S
 python -m apex drive3d traffic --sensors camera --window
 python -m apex drive3d traffic --sensors camera --video
+python -m apex showreel                                # short upright video for social media
 python -m apex evaluate3d --first-seed 400 --sensors camera   # the final test; can be interrupted
 ```
+
+The showreel puts scenes of two drives together; `configs/showreel.toml` says which, and holds
+every word. Both are really driven by camera, and if one ends before its scene is over, there
+is no video. The orange frames stand where the car believes the others are. Their size is taken
+from the simulator, because the network does not estimate it.
