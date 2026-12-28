@@ -15,6 +15,7 @@ and is not road-certified.
 |---|---:|---:|
 | Motorway driving: follow, overtake, merge, emergency stop | 200 of 200 | 0 |
 | The same driver, unchanged, in a [3D simulator with real physics](docs/milestone-6.md) | 63 of 80 | 0 |
+| In 3D, [seeing the cars ahead with its own camera and neural network](docs/milestone-6b.md) | 73 of 80 | 0 |
 | [Junctions and roundabouts](docs/milestone-4b.md) with buildings that block the view | 133 of 140 | 0 |
 | [Parking](docs/milestone-4a.md), including parallel parking | 95 of 100 | 0 |
 
@@ -26,12 +27,11 @@ gives way crashes in 22 of the 140 junction runs. One that ignores parked cars h
 in all 100 parking attempts. Without our tracking software, the motorway driver passes 150
 of 200 and crashes 3 times.
 
-**Newest part: [driving by camera](docs/milestone-6b.md).** In the 3D world the car can see the
-cars ahead with its own camera and a small neural network trained in this project. On roads it
-was not trained on, the network finds 90% of the cars 30-50 m away, against 44% for the
-ready-made YOLOX-S. In its first exam the car passed 65 of 80 drives and crashed once. The
-likely reason was [found and removed](docs/milestone-6b.md#why-it-crashed). The second exam,
-80 new drives, is still to come.
+**Driving by camera** uses a small neural network trained in this project. On roads it was not
+trained on, it finds 90% of the cars 30-50 m away, against 44% for the ready-made YOLOX-S. In
+its first exam the car passed 65 of 80 drives and crashed once: the training pictures had
+hardly ever shown a car close ahead. That was [found and fixed](docs/milestone-6b.md#why-it-crashed),
+and the 73 of 80 above come from a second exam on new roads. Simulated sensors pass 75 there.
 
 **What does not work well:** in the 3D world, the car takes very tight bends slightly too fast
 for comfort, which is why 17 drives did not pass. At busy roundabouts it sometimes waits too

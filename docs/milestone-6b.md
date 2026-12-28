@@ -80,10 +80,30 @@ the camera costs.
 | Simulated sensors | 300-319 | 68 | 0 |
 | Our camera and network, first exam | 300-319 | 65 | **1** |
 | Simulated sensors | 400-419 | 75 | 0 |
-| Our camera and network, second exam | 400-419 | not tested yet | |
+| **Our camera and network, second exam** | 400-419 | **73** | **0** |
 
 The first exam ended with a collision. Because roads 300-319 were then used to look for the
-reason, they cannot serve as a test any more: the second exam uses new ones.
+reason, they cannot serve as a test any more: the second exam used new ones. Both exams ran
+on a laptop with a small graphics card (NVIDIA MX350).
+
+| Second exam | Passed | Collisions |
+|---|---:|---:|
+| Bends, no traffic | 20 of 20 | 0 |
+| Dense traffic | 17 of 20 | 0 |
+| Ramps, cars join and leave | 19 of 20 | 0 |
+| Traffic | 17 of 20 | 0 |
+
+The failed drives reached the end, but were outside a limit for comfort: cornering a little too
+fast (up to 3.9 m/s², 3.5 allowed) or braking too hard (up to 7.8 m/s², 5 allowed).
+
+How to read this:
+
+- **The camera costs little.** 73 against 75 drives with simulated sensors on the same roads is
+  too small a difference to mean anything.
+- **65 and 73 cannot be compared directly.** The new roads are a little easier: the simulated
+  sensors also passed more of them (75 instead of 68).
+- **No collision in 80 drives does not mean never.** It could still be as many as one in 27
+  (with 95% certainty).
 
 ### Why it crashed
 
@@ -108,7 +128,9 @@ The test of the network had not shown this either: it had no such picture. Three
 
 Replaying the recorded seconds shows that the last two are only good together: with neither,
 or with only one of them, the car in front is lost for almost two seconds; with both, never.
-These seconds are now one of the tests.
+These seconds are now one of the tests. On the laptop where the crash happened, the same road is
+now completed. It still counts as failed there, with braking at 7.3 m/s²: the other car cuts in
+close and much slower, and the simulated sensors brake just as hard.
 
 ### The blind corner
 
