@@ -131,3 +131,7 @@ published Intelligent Driver Model.
 No built-in driving policy ever steers our car. The model, the footage and MetaDrive's 3D
 models are downloaded and not included here:
 [sources and licences](docs/milestone-3b.md#sources-and-licences).
+
+## Licence
+
+[MIT](LICENSE). The software and data of others listed above have their own licences.

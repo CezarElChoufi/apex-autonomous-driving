@@ -5,7 +5,7 @@ reproducible diagnostic information.
 **Result:** met, December 2026, on the Windows laptop: 200 of 200 runs, with recordings
 identical to those made on a Linux machine.
 
-This page describes commit `e03be43`, where the driver still saw everything exactly. Add
+This page describes commit `31b931e`, where the driver still saw everything exactly. Add
 `--sensors ideal` to repeat these tests with the current version. Results can differ
 slightly, because the driver now looks around for a moment before its first lane change.
 

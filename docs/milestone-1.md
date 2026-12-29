@@ -5,7 +5,7 @@ produces repeatable telemetry.
 **Result:** met, December 2026. The same seed gave the same recording, to six decimals,
 on the Windows laptop and on a Linux machine.
 
-This page describes the project as it was at commit `228e2d9`. That driver is still
+This page describes the project as it was at commit `47f6810`. That driver is still
 available as `--driver baseline`.
 
 ## The loop
